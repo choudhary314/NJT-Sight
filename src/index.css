@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: #0f172a;
+    background-color: #f8fafc;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Authentic Even G2 576x288 micro-LED optical waveguide pixel matrix & phosphor softness */
+.g2-waveguide-grid {
+  background-image:
+    linear-gradient(to right, rgba(56, 229, 124, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(56, 229, 124, 0.035) 1px, transparent 1px);
+  background-size: 4px 4px;
+}
+
+.g2-phosphor-high {
+  color: #4bf28a;
+  text-shadow: 0 0 8px rgba(75, 242, 138, 0.36);
+}
+
+.g2-phosphor-mid {
+  color: #34c96d;
+  text-shadow: 0 0 6px rgba(52, 201, 109, 0.24);
+}
+
+.g2-phosphor-low {
+  color: #21854a;
+  text-shadow: 0 0 4px rgba(33, 133, 74, 0.16);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

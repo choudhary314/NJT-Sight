@@ -1,0 +1,6 @@
+{
+  "name": "RailSight G2",
+  "description": "Even Realities G2 smart glasses Even Hub plugin and live 576x288 optical HUD simulator for real-time NJ Transit rail departures.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

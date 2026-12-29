@@ -1,0 +1,501 @@
+import { Menu, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DepartureBoard } from './components/DepartureBoard.tsx';
+import { EvenG2HudSimulator } from './components/EvenG2HudSimulator.tsx';
+import { PayloadInspectorView } from './components/PayloadInspectorView.tsx';
+import { SetupGuideView } from './components/SetupGuideView.tsx';
+import { StationSidebar } from './components/StationSidebar.tsx';
+import { STATION_BY_CODE } from './data/njtStations.ts';
+import { buildEvenG2HudFrame } from './lib/evenG2Hud.ts';
+import {
+  evenHubBridge,
+  type BridgeDispatchRecord,
+  type G2GestureAction,
+} from './lib/evenHubBridge.ts';
+import {
+  loadCommuterPreferences,
+  saveCommuterPreferences,
+  type CommuterPreferences,
+} from './lib/storage.ts';
+import type {
+  BackendStatusResponse,
+  DeparturesResponse,
+  NjtSessionInfo,
+  RailLineId,
+} from './types/transit.ts';
+
+type WorkspaceTab = 'hud' | 'payload' | 'guide';
+
+export default function App() {
+  const [prefs, setPrefs] = useState<CommuterPreferences>(() => loadCommuterPreferences());
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('hud');
+  const [lineFilter, setLineFilter] = useState<RailLineId | null>(null);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+
+  const [backendStatus, setBackendStatus] = useState<BackendStatusResponse | null>(null);
+  const [njtSession, setNjtSession] = useState<NjtSessionInfo | null>(null);
+  const [feed, setFeed] = useState<DeparturesResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [gestureBanner, setGestureBanner] = useState<string | null>(null);
+  const [dispatchLog, setDispatchLog] = useState<BridgeDispatchRecord[]>([]);
+  const [clockTick, setClockTick] = useState(() => new Date());
+
+  const gestureTimeoutRef = useRef<number | null>(null);
+  const isNativeWebView = useMemo(() => evenHubBridge.isRunningInEvenHubWebView(), []);
+
+  const activeStation = useMemo(() => {
+    return STATION_BY_CODE.get(prefs.activeStation) ?? STATION_BY_CODE.get('NY')!;
+  }, [prefs.activeStation]);
+
+  // Persist user preferences to localStorage
+  useEffect(() => {
+    saveCommuterPreferences(prefs);
+  }, [prefs]);
+
+  // Keep HUD clock fresh every 15 seconds
+  useEffect(() => {
+    const id = window.setInterval(() => setClockTick(new Date()), 15_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Load backend status on mount
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/njtransit/status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: BackendStatusResponse | null) => {
+        if (!cancelled && data) setBackendStatus(data);
+      })
+      .catch(() => {
+        // Non-blocking
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const flashHudBanner = useCallback((message: string) => {
+    setGestureBanner(message);
+    if (gestureTimeoutRef.current !== null) {
+      window.clearTimeout(gestureTimeoutRef.current);
+    }
+    gestureTimeoutRef.current = window.setTimeout(() => {
+      setGestureBanner(null);
+    }, 2600);
+  }, []);
+
+  const fetchDepartures = useCallback(
+    async (
+      stationCode: string,
+      selectedLine: RailLineId | null,
+      sessionToken: string | null,
+      signal?: AbortSignal,
+    ) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const params = new URLSearchParams({ station: stationCode });
+        if (selectedLine) params.set('line', selectedLine);
+
+        const headers: HeadersInit = {};
+        if (sessionToken) {
+          headers.Authorization = `Bearer ${sessionToken}`;
+        }
+
+        const res = await fetch(`/api/njtransit/departures?${params.toString()}`, {
+          signal,
+          headers,
+        });
+        if (!res.ok) {
+          const body = (await res.json().catch(() => ({}))) as {
+            error?: string;
+            sessionExpired?: boolean;
+          };
+          if (res.status === 401 && body.sessionExpired) {
+            setNjtSession(null);
+            flashHudBanner('NJT SESSION EXPIRED');
+          }
+          throw new Error(body.error || `Server responded with HTTP ${res.status}`);
+        }
+        const data = (await res.json()) as DeparturesResponse;
+        setFeed(data);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setError(err instanceof Error ? err.message : 'Unable to load NJ Transit departures.');
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
+      }
+    },
+    [flashHudBanner],
+  );
+
+  // Fetch departures on station/line/session change and auto-refresh interval
+  useEffect(() => {
+    const controller = new AbortController();
+    const token = njtSession?.sessionToken ?? null;
+    void fetchDepartures(activeStation.code, lineFilter, token, controller.signal);
+
+    const intervalId = window.setInterval(() => {
+      void fetchDepartures(activeStation.code, lineFilter, token);
+    }, prefs.refreshSeconds * 1000);
+
+    return () => {
+      controller.abort();
+      window.clearInterval(intervalId);
+    };
+  }, [
+    activeStation.code,
+    lineFilter,
+    njtSession?.sessionToken,
+    prefs.refreshSeconds,
+    fetchDepartures,
+  ]);
+
+  const handleSelectStation = useCallback((code: string) => {
+    setLineFilter(null);
+    setPrefs((prev) => ({ ...prev, activeStation: code }));
+  }, []);
+
+  const handleToggleFavorite = useCallback((code: string) => {
+    setPrefs((prev) => {
+      const exists = prev.favorites.includes(code);
+      const nextFavorites = exists
+        ? prev.favorites.filter((c) => c !== code)
+        : [...prev.favorites, code];
+      return { ...prev, favorites: nextFavorites };
+    });
+  }, []);
+
+  const handleGesture = useCallback(
+    (gesture: G2GestureAction) => {
+      if (gesture === 'swipe_up' || gesture === 'swipe_down') {
+        const favs = prefs.favorites;
+        if (favs.length === 0) {
+          flashHudBanner('NO FAVORITES PINNED');
+          return;
+        }
+        const currentIdx = favs.indexOf(activeStation.code);
+        let nextIdx = 0;
+        if (currentIdx === -1) {
+          nextIdx = 0;
+        } else if (gesture === 'swipe_down') {
+          nextIdx = (currentIdx + 1) % favs.length;
+        } else {
+          nextIdx = (currentIdx - 1 + favs.length) % favs.length;
+        }
+        const nextCode = favs[nextIdx];
+        const nextStation = STATION_BY_CODE.get(nextCode);
+        setLineFilter(null);
+        setPrefs((prev) => ({ ...prev, activeStation: nextCode }));
+        flashHudBanner(`SWITCHED TO ${nextStation?.hudName ?? nextCode}`);
+        return;
+      }
+
+      if (gesture === 'single_tap') {
+        void fetchDepartures(activeStation.code, lineFilter, njtSession?.sessionToken ?? null);
+        flashHudBanner('SYNCED WITH NJ TRANSIT');
+        return;
+      }
+
+      if (gesture === 'double_tap') {
+        const availableLines = activeStation.lines;
+        if (availableLines.length <= 1) {
+          flashHudBanner(`${availableLines[0] ?? 'SINGLE'} LINE STATION`);
+          return;
+        }
+        if (lineFilter === null) {
+          setLineFilter(availableLines[0]);
+          flashHudBanner(`FILTER: ${availableLines[0]} LINE`);
+        } else {
+          const idx = availableLines.indexOf(lineFilter);
+          if (idx === -1 || idx === availableLines.length - 1) {
+            setLineFilter(null);
+            flashHudBanner('FILTER: ALL LINES');
+          } else {
+            const nextLine = availableLines[idx + 1];
+            setLineFilter(nextLine);
+            flashHudBanner(`FILTER: ${nextLine} LINE`);
+          }
+        }
+        return;
+      }
+
+      if (gesture === 'long_press') {
+        setPrefs((prev) => {
+          const nextBrightness = ((prev.brightnessLevel % 4) + 1) as 1 | 2 | 3 | 4;
+          flashHudBanner(`OPTICAL BRIGHTNESS ${nextBrightness}/4`);
+          return { ...prev, brightnessLevel: nextBrightness };
+        });
+      }
+    },
+    [prefs.favorites, activeStation, lineFilter, njtSession?.sessionToken, fetchDepartures, flashHudBanner],
+  );
+
+  // Subscribe to physical Even G2 hardware temple/R1 events when in Even Hub WebView
+  useEffect(() => {
+    return evenHubBridge.subscribeHardwareGestures(handleGesture);
+  }, [handleGesture]);
+
+  // Keyboard shortcuts for desktop testing
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        handleGesture('swipe_up');
+      } else if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        handleGesture('swipe_down');
+      } else if (event.key.toLowerCase() === 'r') {
+        handleGesture('single_tap');
+      } else if (event.key.toLowerCase() === 'l') {
+        handleGesture('double_tap');
+      } else if (event.key.toLowerCase() === 'b') {
+        handleGesture('long_press');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleGesture]);
+
+  const hudFrame = useMemo(() => {
+    const favIndex = prefs.favorites.indexOf(activeStation.code);
+    return buildEvenG2HudFrame({
+      station: activeStation,
+      departures: feed?.station.code === activeStation.code ? feed.departures : [],
+      lineFilter,
+      source: feed?.source ?? (njtSession ? 'live' : backendStatus?.mode ?? 'demo'),
+      favoriteIndex: favIndex,
+      favoriteTotal: prefs.favorites.length,
+      gestureBanner,
+      now: clockTick,
+    });
+  }, [
+    activeStation,
+    feed,
+    lineFilter,
+    njtSession,
+    backendStatus?.mode,
+    prefs.favorites,
+    gestureBanner,
+    clockTick,
+  ]);
+
+  // Push updated HUD frame to Even Hub bridge (and record in Payload Inspector)
+  useEffect(() => {
+    let active = true;
+    evenHubBridge
+      .dispatchFrame(hudFrame)
+      .then((record) => {
+        if (!active) return;
+        setDispatchLog((prev) => [record, ...prev].slice(0, 10));
+      })
+      .catch(() => {
+        // Ignore bridge simulation errors
+      });
+    return () => {
+      active = false;
+    };
+  }, [hudFrame]);
+
+  const appUrl =
+    backendStatus?.appUrl ||
+    (typeof window !== 'undefined' ? window.location.origin : 'https://your-app-url.run.app');
+
+  return (
+    <div className="min-h-screen flex bg-[#F8FAFC] text-[#0F172A]">
+      {/* Left Navigation Sidebar (Favorites + Full NJ Transit Rail Directory) */}
+      <StationSidebar
+        activeStationCode={activeStation.code}
+        favoriteCodes={prefs.favorites}
+        onSelectStation={handleSelectStation}
+        onToggleFavorite={handleToggleFavorite}
+        mobileOpen={mobileDrawerOpen}
+        onCloseMobile={() => setMobileDrawerOpen(false)}
+      />
+
+      {/* Right Main Column */}
+      <div className="flex flex-1 min-w-0 flex-col">
+        {/* Top Bar Contract: Single Row, 3 Clean Zones */}
+        <header className="sticky top-0 z-30 flex h-[60px] items-center justify-between gap-6 border-b border-slate-200 bg-white px-4 sm:px-6">
+          {/* Zone 1: Contextual Breadcrumb & Mobile Drawer Trigger */}
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileDrawerOpen(true)}
+              aria-label="Open NJ Transit station directory"
+              className="lg:hidden inline-flex h-9 w-9 items-center justify-center rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50 shrink-0"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+            <div className="flex items-center gap-2 text-sm min-w-0">
+              <span className="hidden sm:inline text-slate-400 whitespace-nowrap">
+                NJ Transit
+              </span>
+              <span className="hidden sm:inline text-slate-300" aria-hidden="true">
+                /
+              </span>
+              <span className="font-semibold text-slate-900 truncate">
+                {activeStation.name}
+              </span>
+              <span className="font-mono text-xs text-slate-500 whitespace-nowrap shrink-0">
+                {activeStation.code}
+              </span>
+            </div>
+          </div>
+
+          {/* Zone 2: Primary View Navigation */}
+          <nav
+            aria-label="Workspace Views"
+            className="hidden md:flex items-center gap-6 text-sm font-medium"
+          >
+            {(
+              [
+                { id: 'hud', label: 'HUD & Departures' },
+                { id: 'payload', label: 'Even Hub Payload' },
+                { id: 'guide', label: 'Account & Setup' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`py-2 whitespace-nowrap shrink-0 transition-colors border-b-2 ${
+                  activeTab === tab.id
+                    ? 'border-slate-900 text-slate-900'
+                    : 'border-transparent text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </nav>
+
+          {/* Zone 3: Single Primary Action */}
+          <div className="flex items-center shrink-0">
+            <button
+              type="button"
+              onClick={() => handleGesture('single_tap')}
+              disabled={loading}
+              className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Refresh Feed
+            </button>
+          </div>
+        </header>
+
+        {/* Mobile View Switcher (keeps top bar 1-row while remaining accessible on phone WebView) */}
+        <div className="flex md:hidden items-center gap-1 border-b border-slate-200 bg-white px-4 py-2 overflow-x-auto">
+          {(
+            [
+              { id: 'hud', label: 'HUD & Departures' },
+              { id: 'payload', label: 'Even Hub Payload' },
+              { id: 'guide', label: 'Account & Setup' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 transition-colors ${
+                activeTab === tab.id
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Main Viewport Content */}
+        <main className="flex-1 w-full max-w-[1160px] mx-auto px-4 py-6 sm:px-8 sm:py-8">
+          {activeTab === 'hud' && (
+            <div className="space-y-6">
+              <EvenG2HudSimulator
+                frame={hudFrame}
+                loading={loading}
+                brightnessLevel={prefs.brightnessLevel}
+                lensBackdrop={prefs.lensBackdrop}
+                isNativeWebView={isNativeWebView}
+                onTriggerGesture={handleGesture}
+                onToggleBackdrop={() =>
+                  setPrefs((prev) => ({
+                    ...prev,
+                    lensBackdrop:
+                      prev.lensBackdrop === 'platform' ? 'optical_dark' : 'platform',
+                  }))
+                }
+              />
+
+              <DepartureBoard
+                station={activeStation}
+                departures={feed?.station.code === activeStation.code ? feed.departures : []}
+                source={feed?.source ?? backendStatus?.mode ?? 'demo'}
+                updatedAt={feed?.updatedAt ?? null}
+                notice={feed?.notice}
+                loading={loading}
+                error={error}
+                lineFilter={lineFilter}
+                refreshSeconds={prefs.refreshSeconds}
+                isFavorite={prefs.favorites.includes(activeStation.code)}
+                onSelectLineFilter={setLineFilter}
+                onChangeRefreshSeconds={(sec) =>
+                  setPrefs((prev) => ({ ...prev, refreshSeconds: sec }))
+                }
+                onToggleFavorite={() => handleToggleFavorite(activeStation.code)}
+                onRetry={() =>
+                  void fetchDepartures(
+                    activeStation.code,
+                    lineFilter,
+                    njtSession?.sessionToken ?? null,
+                  )
+                }
+                onOpenSetupGuide={() => setActiveTab('guide')}
+              />
+            </div>
+          )}
+
+          {activeTab === 'payload' && (
+            <PayloadInspectorView
+              frame={hudFrame}
+              dispatchLog={dispatchLog}
+              appUrl={appUrl}
+            />
+          )}
+
+          {activeTab === 'guide' && (
+            <SetupGuideView
+              backendStatus={backendStatus}
+              activeStationCode={activeStation.code}
+              session={njtSession}
+              onConnected={(nextSession) => {
+                setNjtSession(nextSession);
+                setActiveTab('hud');
+                flashHudBanner('NJT LIVE CONNECTED');
+              }}
+              onDisconnected={() => {
+                setNjtSession(null);
+                flashHudBanner('SWITCHED TO DEMO FEED');
+              }}
+            />
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}
