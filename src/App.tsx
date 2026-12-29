@@ -14,6 +14,7 @@ import {
 import { buildEvenG2HudFrame } from './lib/evenG2Hud.ts';
 import {
   evenHubBridge,
+  type BridgeConnectionState,
   type BridgeDispatchRecord,
   type G2GestureAction,
 } from './lib/evenHubBridge.ts';
@@ -45,8 +46,10 @@ export default function App() {
   const [dispatchLog, setDispatchLog] = useState<BridgeDispatchRecord[]>([]);
   const [clockTick, setClockTick] = useState(() => new Date());
 
+  const [bridgeState, setBridgeState] = useState<BridgeConnectionState>(() =>
+    evenHubBridge.getState(),
+  );
   const gestureTimeoutRef = useRef<number | null>(null);
-  const isNativeWebView = useMemo(() => evenHubBridge.isRunningInEvenHubWebView(), []);
 
   const activeStation = useMemo(() => {
     return STATION_BY_CODE.get(prefs.activeStation) ?? STATION_BY_CODE.get('NY')!;
@@ -284,6 +287,18 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleGesture]);
 
+  // Subscribe to Even Hub SDK connection state & dispatch events
+  useEffect(() => {
+    const unsubState = evenHubBridge.subscribeState(setBridgeState);
+    const unsubDispatch = evenHubBridge.subscribeDispatches((record) => {
+      setDispatchLog((prev) => [record, ...prev].slice(0, 12));
+    });
+    return () => {
+      unsubState();
+      unsubDispatch();
+    };
+  }, []);
+
   const hudFrame = useMemo(() => {
     const favIndex = prefs.favorites.indexOf(activeStation.code);
     const activeProvider =
@@ -296,6 +311,8 @@ export default function App() {
       provider: activeProvider,
       favoriteIndex: favIndex,
       favoriteTotal: prefs.favorites.length,
+      brightnessLevel: prefs.brightnessLevel,
+      loading,
       gestureBanner,
       now: clockTick,
     });
@@ -307,25 +324,17 @@ export default function App() {
     backendStatus?.mode,
     backendStatus?.provider,
     prefs.favorites,
+    prefs.brightnessLevel,
+    loading,
     gestureBanner,
     clockTick,
   ]);
 
   // Push updated HUD frame to Even Hub bridge (and record in Payload Inspector)
   useEffect(() => {
-    let active = true;
-    evenHubBridge
-      .dispatchFrame(hudFrame)
-      .then((record) => {
-        if (!active) return;
-        setDispatchLog((prev) => [record, ...prev].slice(0, 10));
-      })
-      .catch(() => {
-        // Ignore bridge simulation errors
-      });
-    return () => {
-      active = false;
-    };
+    void evenHubBridge.dispatchFrame(hudFrame).catch(() => {
+      // Errors are surfaced via bridgeState and dispatchLog
+    });
   }, [hudFrame]);
 
   const appUrl =
@@ -448,8 +457,12 @@ export default function App() {
                 loading={loading}
                 brightnessLevel={prefs.brightnessLevel}
                 lensBackdrop={prefs.lensBackdrop}
-                isNativeWebView={isNativeWebView}
+                bridgeState={bridgeState}
                 onTriggerGesture={handleGesture}
+                onForcePushToGlasses={() => {
+                  void evenHubBridge.forcePushToGlasses(hudFrame);
+                  flashHudBanner('PUSHED TO EVEN G2');
+                }}
                 onToggleBackdrop={() =>
                   setPrefs((prev) => ({
                     ...prev,

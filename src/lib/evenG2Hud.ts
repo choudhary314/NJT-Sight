@@ -3,14 +3,20 @@ import type { NjtStation, RailLineId, TrainDeparture } from '../types/transit.ts
 export const G2_DISPLAY_WIDTH = 576;
 export const G2_DISPLAY_HEIGHT = 288;
 
-export interface TextContainerProperty {
+/**
+ * Matches @evenrealities/even_hub_sdk TextContainerProperty fields cleanly.
+ * Exactly one container per page must set isEventCapture: 1.
+ */
+export interface HudTextContainer {
   containerID: number;
   containerName: string;
   xPosition: number;
   yPosition: number;
   width: number;
   height: number;
-  text: string;
+  content: string;
+  textColor: number;
+  isEventCapture: 0 | 1;
 }
 
 export interface EvenG2HudRow {
@@ -32,7 +38,7 @@ export interface EvenG2HudFrame {
   sourceLabel: string;
   footerLabel: string;
   rows: EvenG2HudRow[];
-  containers: TextContainerProperty[];
+  containers: HudTextContainer[];
   payloadBytes: number;
 }
 
@@ -85,6 +91,8 @@ export function buildEvenG2HudFrame(params: {
   provider?: 'njtransit' | 'transitland' | 'demo';
   favoriteIndex: number;
   favoriteTotal: number;
+  brightnessLevel?: 1 | 2 | 3 | 4;
+  loading?: boolean;
   gestureBanner?: string | null;
   now?: Date;
 }): EvenG2HudFrame {
@@ -96,6 +104,8 @@ export function buildEvenG2HudFrame(params: {
     provider = source === 'live' ? 'njtransit' : 'demo',
     favoriteIndex,
     favoriteTotal,
+    brightnessLevel = 4,
+    loading = false,
     gestureBanner,
     now = new Date(),
   } = params;
@@ -116,7 +126,8 @@ export function buildEvenG2HudFrame(params: {
         ? 'TRANSITLAND'
         : 'NJT LIVE';
 
-  const headerLeft = `${stationTitle} · ${lineLabel}`;
+  // Use clean ASCII separators on the physical G2 display so firmware glyphs always render
+  const headerLeft = `${stationTitle} | ${lineLabel}`;
   const headerText = `${padRight(headerLeft, 29)} ${padLeft(clockLabel, 8)}`;
 
   const topThree = departures.slice(0, 3);
@@ -142,7 +153,9 @@ export function buildEvenG2HudFrame(params: {
   const trainsText =
     rows.length > 0
       ? rows.map((r) => r.formattedLine).join('\n')
-      : 'NO UPCOMING TRAINS FOR THIS FILTER\nDOUBLE TAP TO SHOW ALL LINES';
+      : loading
+        ? `LOADING ${station.hudName} DEPARTURES...\nSYNCING NJ TRANSIT SCHEDULE`
+        : 'NO UPCOMING TRAINS FOR THIS FILTER\nDOUBLE TAP TO SHOW ALL LINES';
 
   const favIndicator =
     favoriteIndex >= 0
@@ -151,9 +164,13 @@ export function buildEvenG2HudFrame(params: {
 
   const footerLabel = gestureBanner
     ? gestureBanner.toUpperCase()
-    : `${favIndicator} · SWIPE: SWITCH · TAP: SYNC`;
+    : `${favIndicator} | SWIPE: SWITCH | TAP: SYNC`;
 
-  const containers: TextContainerProperty[] = [
+  // Clamp brightness strictly to firmware range 0..4
+  const primaryColor = Math.max(1, Math.min(4, Math.round(brightnessLevel)));
+  const footerColor = Math.max(1, Math.min(4, primaryColor - 2));
+
+  const containers: HudTextContainer[] = [
     {
       containerID: 1,
       containerName: 'njt-header',
@@ -161,29 +178,40 @@ export function buildEvenG2HudFrame(params: {
       yPosition: 0,
       width: G2_DISPLAY_WIDTH,
       height: 48,
-      text: headerText,
+      content: headerText,
+      textColor: primaryColor,
+      isEventCapture: 0,
     },
     {
       containerID: 2,
       containerName: 'njt-departures',
       xPosition: 0,
-      yPosition: 56,
+      yPosition: 52,
       width: G2_DISPLAY_WIDTH,
-      height: 180,
-      text: trainsText,
+      height: 184,
+      content: trainsText,
+      textColor: primaryColor,
+      isEventCapture: 1,
     },
     {
       containerID: 3,
       containerName: 'njt-footer',
       xPosition: 0,
-      yPosition: 244,
+      yPosition: 240,
       width: G2_DISPLAY_WIDTH,
-      height: 44,
-      text: footerLabel,
+      height: 48,
+      content: footerLabel,
+      textColor: footerColor,
+      isEventCapture: 0,
     },
   ];
 
-  const payloadBytes = new TextEncoder().encode(JSON.stringify({ textContainers: containers })).length;
+  const payloadBytes = new TextEncoder().encode(
+    JSON.stringify({
+      containerTotalNum: containers.length,
+      textObject: containers,
+    }),
+  ).length;
 
   return {
     stationCode: station.code,
@@ -200,12 +228,15 @@ export function buildEvenG2HudFrame(params: {
 
 export function generateEvenHubStarterCode(stationCode: string, appUrl: string): string {
   return `import {
-  waitForEvenAppBridge,
+  CreateStartUpPageContainer,
+  StartUpPageCreateResult,
   TextContainerProperty,
+  TextContainerUpgrade,
+  waitForEvenAppBridge,
 } from '@evenrealities/even_hub_sdk';
 
 const API_BASE = '${appUrl}';
-let activeStation = '${stationCode}';
+const activeStation = '${stationCode}';
 let initialized = false;
 
 async function pushDeparturesToGlasses(bridge: Awaited<ReturnType<typeof waitForEvenAppBridge>>) {
@@ -220,33 +251,58 @@ async function pushDeparturesToGlasses(bridge: Awaited<ReturnType<typeof waitFor
     return \`\${dest} \${trk}  \${eta}  \${t.status}\`;
   });
 
-  const textContainers = [
-    new TextContainerProperty({
-      containerID: 1,
-      containerName: 'njt-header',
-      xPosition: 0,
-      yPosition: 0,
-      width: 576,
-      height: 48,
-      text: \`\${data.station.hudName} [\${data.station.code}]\`,
-    }),
-    new TextContainerProperty({
-      containerID: 2,
-      containerName: 'njt-departures',
-      xPosition: 0,
-      yPosition: 56,
-      width: 576,
-      height: 180,
-      text: lines.join('\\n'),
-    }),
-  ];
+  const headerContent = \`\${data.station.hudName} [\${data.station.code}]\`;
+  const departuresContent = lines.join('\\n');
 
   if (!initialized) {
-    await bridge.createStartUpPageContainer({ textContainers });
-    initialized = true;
+    const result = await bridge.createStartUpPageContainer(
+      new CreateStartUpPageContainer({
+        containerTotalNum: 2,
+        textObject: [
+          new TextContainerProperty({
+            containerID: 1,
+            containerName: 'njt-header',
+            xPosition: 0,
+            yPosition: 0,
+            width: 576,
+            height: 48,
+            content: headerContent,
+            textColor: 4,
+            isEventCapture: 0,
+          }),
+          new TextContainerProperty({
+            containerID: 2,
+            containerName: 'njt-departures',
+            xPosition: 0,
+            yPosition: 52,
+            width: 576,
+            height: 236,
+            content: departuresContent,
+            textColor: 4,
+            isEventCapture: 1,
+          }),
+        ],
+      }),
+    );
+    if (result === StartUpPageCreateResult.success) {
+      initialized = true;
+    }
   } else {
-    // Flicker-free differential text update on Even G2
-    await bridge.textContainerUpgrade({ textContainers });
+    // Flicker-free per-container text upgrade on Even G2
+    await bridge.textContainerUpgrade(
+      new TextContainerUpgrade({
+        containerID: 1,
+        containerName: 'njt-header',
+        content: headerContent,
+      }),
+    );
+    await bridge.textContainerUpgrade(
+      new TextContainerUpgrade({
+        containerID: 2,
+        containerName: 'njt-departures',
+        content: departuresContent,
+      }),
+    );
   }
 }
 

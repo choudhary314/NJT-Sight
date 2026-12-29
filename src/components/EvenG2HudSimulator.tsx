@@ -10,7 +10,10 @@ import {
 import { useState } from 'react';
 import platformPovImage from '../assets/images/njt_platform_pov_1798573713532.jpg';
 import type { EvenG2HudFrame } from '../lib/evenG2Hud.ts';
-import type { G2GestureAction } from '../lib/evenHubBridge.ts';
+import type {
+  BridgeConnectionState,
+  G2GestureAction,
+} from '../lib/evenHubBridge.ts';
 import type { LensBackdropMode } from '../lib/storage.ts';
 
 const PLATFORM_POV_IMAGE = platformPovImage;
@@ -20,8 +23,9 @@ interface EvenG2HudSimulatorProps {
   loading: boolean;
   brightnessLevel: 1 | 2 | 3 | 4;
   lensBackdrop: LensBackdropMode;
-  isNativeWebView: boolean;
+  bridgeState: BridgeConnectionState;
   onTriggerGesture: (gesture: G2GestureAction) => void;
+  onForcePushToGlasses: () => void;
   onToggleBackdrop: () => void;
 }
 
@@ -37,8 +41,9 @@ export function EvenG2HudSimulator({
   loading,
   brightnessLevel,
   lensBackdrop,
-  isNativeWebView,
+  bridgeState,
   onTriggerGesture,
+  onForcePushToGlasses,
   onToggleBackdrop,
 }: EvenG2HudSimulatorProps) {
   const [showContainerBounds, setShowContainerBounds] = useState(false);
@@ -57,11 +62,21 @@ export function EvenG2HudSimulator({
           </h2>
           <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
             576 × 288 px · 4-bit monochrome green · {frame.payloadBytes} bytes ·{' '}
-            {isNativeWebView ? 'Connected to Even Hub Bridge' : 'Browser Simulator'}
+            {bridgeState.isEvenWebView ? bridgeState.lastStatus : 'Browser Simulator'}
           </p>
         </div>
 
         <div className="flex items-center gap-2">
+          {bridgeState.isEvenWebView && (
+            <button
+              type="button"
+              onClick={onForcePushToGlasses}
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-900 bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Push to G2
+            </button>
+          )}
           <button
             type="button"
             onClick={onToggleBackdrop}

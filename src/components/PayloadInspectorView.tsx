@@ -21,9 +21,9 @@ export function PayloadInspectorView({
 
   const payloadJson = JSON.stringify(
     {
-      method: dispatchLog[0]?.method ?? 'textContainerUpgrade',
-      display: { width: 576, height: 288, depth: '4-bit monochrome green' },
-      textContainers: frame.containers,
+      method: dispatchLog[0]?.method ?? 'createStartUpPageContainer',
+      containerTotalNum: frame.containers.length,
+      textObject: frame.containers,
     },
     null,
     2,
@@ -97,6 +97,7 @@ export function PayloadInspectorView({
                 <th className="py-2.5 pl-5 pr-3 font-medium">Time</th>
                 <th className="py-2.5 px-3 font-medium">Bridge Call</th>
                 <th className="py-2.5 px-3 font-medium">Station</th>
+                <th className="py-2.5 px-3 font-medium">Result</th>
                 <th className="py-2.5 px-3 font-medium text-right">Payload Size</th>
                 <th className="py-2.5 pl-3 pr-5 font-medium text-right">Target</th>
               </tr>
@@ -104,7 +105,7 @@ export function PayloadInspectorView({
             <tbody className="divide-y divide-slate-100">
               {dispatchLog.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-5 py-6 text-center text-slate-500">
+                  <td colSpan={6} className="px-5 py-6 text-center text-slate-500">
                     Waiting for first HUD frame dispatch...
                   </td>
                 </tr>
@@ -119,6 +120,9 @@ export function PayloadInspectorView({
                     </td>
                     <td className="py-2 px-3 font-mono text-slate-700">
                       {entry.stationCode}
+                    </td>
+                    <td className="py-2 px-3 font-mono text-slate-700">
+                      {entry.status}
                     </td>
                     <td className="py-2 px-3 font-mono text-slate-700 text-right tabular-nums">
                       {entry.bytes} B
