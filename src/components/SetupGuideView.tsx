@@ -1,10 +1,11 @@
 import { Check, Copy, ExternalLink } from 'lucide-react';
 import { useState } from 'react';
-import type { BackendStatusResponse, NjtSessionInfo } from '../types/transit.ts';
+import type { RuntimeModeStatus } from '../lib/clientTransitService.ts';
+import type { NjtSessionInfo } from '../types/transit.ts';
 import { NjtAccountPanel } from './NjtAccountPanel.tsx';
 
 interface SetupGuideViewProps {
-  backendStatus: BackendStatusResponse | null;
+  backendStatus: RuntimeModeStatus | null;
   activeStationCode: string;
   session: NjtSessionInfo | null;
   onConnected: (session: NjtSessionInfo) => void;
@@ -21,12 +22,15 @@ export function SetupGuideView({
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const appUrl =
-    backendStatus?.appUrl ||
-    (typeof window !== 'undefined' ? window.location.origin : 'https://your-app-url.run.app');
+    backendStatus?.appUrl && backendStatus.appUrl.startsWith('http')
+      ? backendStatus.appUrl
+      : typeof window !== 'undefined' && window.location.origin.startsWith('http')
+        ? window.location.origin
+        : 'https://your-app-url.run.app';
 
   const cliInstallCmd = `npm install -g @evenrealities/evenhub-cli`;
+  const cliPackCmd = `npm install && npm run build && evenhub pack app.json dist -o njt-sight.ehpk`;
   const cliQrCmd = `evenhub qr --url "${appUrl}"`;
-  const cliPackCmd = `evenhub init njt-sight && evenhub pack`;
 
   const handleCopy = async (id: string, value: string) => {
     try {
@@ -37,6 +41,8 @@ export function SetupGuideView({
       // Clipboard unavailable
     }
   };
+
+  const backendAvailable = backendStatus?.backendAvailable ?? false;
 
   const activeFeedSummary = session
     ? session.provider === 'transitland'
@@ -52,6 +58,7 @@ export function SetupGuideView({
       <NjtAccountPanel
         session={session}
         serverEnvConfigured={Boolean(backendStatus?.configured)}
+        backendAvailable={backendAvailable}
         onConnected={onConnected}
         onDisconnected={onDisconnected}
       />
@@ -62,25 +69,25 @@ export function SetupGuideView({
           How This Works on Your Even Realities G2 Glasses
         </h2>
         <p className="mt-2 text-sm leading-relaxed text-slate-600 max-w-3xl">
-          When someone installs this plugin from Even Hub onto their phone, they open this{' '}
-          <span className="font-medium text-slate-900">Account &amp; Setup</span> view inside the
-          Even Realities app, connect either a free{' '}
-          <span className="font-medium text-slate-900">Transitland API key</span> (instant) or
-          their <span className="font-medium text-slate-900">NJ Transit Developer Portal</span>{' '}
-          login (live track numbers), and stream departures directly to their G2 lenses.
+          NJT Sight runs completely standalone inside an Even Hub{' '}
+          <span className="font-mono text-xs">.ehpk</span> bundle on your phone—no server hosting
+          is required for Demo Mode or live{' '}
+          <span className="font-medium text-slate-900">Transitland API</span> departures. If you
+          also host the optional Express proxy, NJ Transit&apos;s native RailData API (with dynamic
+          NY Penn track assignments) unlocks automatically.
         </p>
 
         <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3 border-t border-slate-100 pt-5">
           <div>
-            <div className="text-xs font-medium text-slate-500">Active Data Feed</div>
+            <div className="text-xs font-medium text-slate-500">Runtime Mode</div>
             <div className="mt-1 text-sm font-semibold text-slate-900">
-              {activeFeedSummary}
+              {backendAvailable ? 'Connected to Express Proxy' : 'Standalone Phone Mode (Zero Server)'}
             </div>
           </div>
           <div>
-            <div className="text-xs font-medium text-slate-500">Token &amp; Schedule Cache</div>
-            <div className="mt-1 text-sm font-semibold text-slate-900 tabular-nums">
-              23h session · {session?.provider === 'transitland' ? 45 : backendStatus?.cacheSeconds ?? 25}s departures
+            <div className="text-xs font-medium text-slate-500">Active Data Feed</div>
+            <div className="mt-1 text-sm font-semibold text-slate-900">
+              {activeFeedSummary}
             </div>
           </div>
           <div>
@@ -100,12 +107,12 @@ export function SetupGuideView({
               01. Pick a Free Live Data Provider
             </h3>
             <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-              For the fastest setup, sign up on{' '}
+              For zero-server phone use inside an Even Hub{' '}
+              <span className="font-mono text-xs">.ehpk</span>, sign up on{' '}
               <span className="font-medium text-slate-900">Transitland</span> and generate a free
-              Explorer API key (5,000 requests/month, NJ Transit Rail GTFS &amp; GTFS-RT). For
-              dynamic last-minute track numbers and boarding alerts at NY Penn and Hoboken, register
-              for a free <span className="font-medium text-slate-900">NJ Transit RailData</span>{' '}
-              account.
+              Explorer API key (5,000 requests/month). For dynamic track numbers at NY Penn and
+              Hoboken, host the Express proxy and sign in with a free{' '}
+              <span className="font-medium text-slate-900">NJ Transit RailData</span> account.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -134,20 +141,20 @@ export function SetupGuideView({
       {/* Step 02 */}
       <section className="bg-white border border-slate-200 rounded-xl p-6">
         <h3 className="text-base font-bold text-slate-900">
-          02. Sideload or Publish on Even Hub
+          02. Pack Standalone .ehpk or Sideload via QR Code
         </h3>
         <p className="mt-1.5 text-sm leading-relaxed text-slate-600 max-w-3xl">
-          Enable <span className="font-medium text-slate-900">Developer Mode</span> inside the
-          Even Realities mobile app and scan a sideload QR code pointing at this hosted URL, or
-          package it as an <span className="font-mono text-xs">.ehpk</span> plugin for Even Hub.
-          Users enter their own NJ Transit login right on their phone after installing.
+          This repo includes a pre-configured <span className="font-mono text-xs">app.json</span>{' '}
+          whitelisting <span className="font-mono text-xs">https://transit.land</span>. Build and
+          pack <span className="font-mono text-xs">njt-sight.ehpk</span> locally to install on your
+          phone with zero backend server, or scan a dev QR code while testing.
         </p>
 
         <div className="mt-4 space-y-3">
           {[
             { id: 'cli1', label: 'Install the Even Hub CLI', cmd: cliInstallCmd },
-            { id: 'cli2', label: 'Generate a sideload QR code for your Even G2 app', cmd: cliQrCmd },
-            { id: 'cli3', label: 'Optional: Package as a distributable .ehpk plugin', cmd: cliPackCmd },
+            { id: 'cli2', label: 'Build and pack standalone njt-sight.ehpk', cmd: cliPackCmd },
+            { id: 'cli3', label: 'Optional: Sideload a hosted URL via QR code', cmd: cliQrCmd },
           ].map((item) => (
             <div
               key={item.id}

@@ -8,11 +8,12 @@ import {
   Sun,
 } from 'lucide-react';
 import { useState } from 'react';
+import platformPovImage from '../assets/images/njt_platform_pov_1798573713532.jpg';
 import type { EvenG2HudFrame } from '../lib/evenG2Hud.ts';
 import type { G2GestureAction } from '../lib/evenHubBridge.ts';
 import type { LensBackdropMode } from '../lib/storage.ts';
 
-const PLATFORM_POV_IMAGE = '/src/assets/images/njt_platform_pov_1798573713532.jpg';
+const PLATFORM_POV_IMAGE = platformPovImage;
 
 interface EvenG2HudSimulatorProps {
   frame: EvenG2HudFrame;

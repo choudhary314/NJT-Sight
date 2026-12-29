@@ -8,6 +8,11 @@ import {
   LogOut,
 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import {
+  connectTransitProvider,
+  disconnectTransitProvider,
+  type ConnectCredentialsInput,
+} from '../lib/clientTransitService.ts';
 import type {
   DataProviderId,
   NjtEnvironment,
@@ -17,6 +22,7 @@ import type {
 interface NjtAccountPanelProps {
   session: NjtSessionInfo | null;
   serverEnvConfigured: boolean;
+  backendAvailable: boolean;
   onConnected: (session: NjtSessionInfo) => void;
   onDisconnected: () => void;
 }
@@ -24,6 +30,7 @@ interface NjtAccountPanelProps {
 export function NjtAccountPanel({
   session,
   serverEnvConfigured,
+  backendAvailable,
   onConnected,
   onDisconnected,
 }: NjtAccountPanelProps) {
@@ -44,7 +51,7 @@ export function NjtAccountPanel({
     event.preventDefault();
     setError(null);
 
-    let payload: Record<string, string>;
+    let input: ConnectCredentialsInput;
 
     if (provider === 'transitland') {
       const trimmedKey = apiKey.trim();
@@ -52,14 +59,14 @@ export function NjtAccountPanel({
         setError('Enter your Transitland API key to connect.');
         return;
       }
-      payload = { provider: 'transitland', apiKey: trimmedKey };
+      input = { provider: 'transitland', apiKey: trimmedKey };
     } else {
       const trimmedUser = username.trim();
       if (!trimmedUser || !password) {
         setError('Enter both your NJ Transit Developer Portal username and password.');
         return;
       }
-      payload = {
+      input = {
         provider: 'njtransit',
         username: trimmedUser,
         password,
@@ -70,33 +77,13 @@ export function NjtAccountPanel({
     setSubmitting(true);
 
     try {
-      const response = await fetch('/api/njtransit/connect', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-
-      const data = (await response.json().catch(() => ({}))) as Partial<NjtSessionInfo> & {
-        error?: string;
-      };
-
-      if (!response.ok || !data.sessionToken || !data.label || !data.expiresAt || !data.provider) {
-        throw new Error(
-          data.error || 'Could not verify credentials. Please check and try again.',
-        );
-      }
+      const connectedSession = await connectTransitProvider(input, backendAvailable);
 
       // Clear secret inputs from component state immediately
       setPassword('');
       setApiKey('');
 
-      onConnected({
-        sessionToken: data.sessionToken,
-        provider: data.provider,
-        label: data.label,
-        environment: data.environment,
-        expiresAt: data.expiresAt,
-      });
+      onConnected(connectedSession);
     } catch (err) {
       setError(
         err instanceof Error
@@ -112,12 +99,7 @@ export function NjtAccountPanel({
     if (!session) return;
     setDisconnecting(true);
     try {
-      await fetch('/api/njtransit/disconnect', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${session.sessionToken}`,
-        },
-      });
+      await disconnectTransitProvider(session.sessionToken, backendAvailable);
     } catch {
       // Clear local session regardless
     } finally {

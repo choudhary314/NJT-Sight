@@ -6,6 +6,11 @@ import { PayloadInspectorView } from './components/PayloadInspectorView.tsx';
 import { SetupGuideView } from './components/SetupGuideView.tsx';
 import { StationSidebar } from './components/StationSidebar.tsx';
 import { STATION_BY_CODE } from './data/njtStations.ts';
+import {
+  loadStationDepartures,
+  probeRuntimeStatus,
+  type RuntimeModeStatus,
+} from './lib/clientTransitService.ts';
 import { buildEvenG2HudFrame } from './lib/evenG2Hud.ts';
 import {
   evenHubBridge,
@@ -18,7 +23,6 @@ import {
   type CommuterPreferences,
 } from './lib/storage.ts';
 import type {
-  BackendStatusResponse,
   DeparturesResponse,
   NjtSessionInfo,
   RailLineId,
@@ -32,7 +36,7 @@ export default function App() {
   const [lineFilter, setLineFilter] = useState<RailLineId | null>(null);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
-  const [backendStatus, setBackendStatus] = useState<BackendStatusResponse | null>(null);
+  const [backendStatus, setBackendStatus] = useState<RuntimeModeStatus | null>(null);
   const [njtSession, setNjtSession] = useState<NjtSessionInfo | null>(null);
   const [feed, setFeed] = useState<DeparturesResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -59,17 +63,12 @@ export default function App() {
     return () => window.clearInterval(id);
   }, []);
 
-  // Load backend status on mount
+  // Probe whether an Express backend proxy is reachable or if running standalone inside .ehpk
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/njtransit/status')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: BackendStatusResponse | null) => {
-        if (!cancelled && data) setBackendStatus(data);
-      })
-      .catch(() => {
-        // Non-blocking
-      });
+    probeRuntimeStatus().then((status) => {
+      if (!cancelled) setBackendStatus(status);
+    });
     return () => {
       cancelled = true;
     };
@@ -90,36 +89,24 @@ export default function App() {
       stationCode: string,
       selectedLine: RailLineId | null,
       sessionToken: string | null,
+      backendAvailable: boolean,
       signal?: AbortSignal,
     ) => {
       setLoading(true);
       setError(null);
       try {
-        const params = new URLSearchParams({ station: stationCode });
-        if (selectedLine) params.set('line', selectedLine);
-
-        const headers: HeadersInit = {};
-        if (sessionToken) {
-          headers.Authorization = `Bearer ${sessionToken}`;
-        }
-
-        const res = await fetch(`/api/njtransit/departures?${params.toString()}`, {
+        const result = await loadStationDepartures({
+          stationCode,
+          lineFilter: selectedLine,
+          sessionToken,
+          backendAvailable,
           signal,
-          headers,
         });
-        if (!res.ok) {
-          const body = (await res.json().catch(() => ({}))) as {
-            error?: string;
-            sessionExpired?: boolean;
-          };
-          if (res.status === 401 && body.sessionExpired) {
-            setNjtSession(null);
-            flashHudBanner('NJT SESSION EXPIRED');
-          }
-          throw new Error(body.error || `Server responded with HTTP ${res.status}`);
+        if (result.sessionExpired) {
+          setNjtSession(null);
+          flashHudBanner('SESSION EXPIRED');
         }
-        const data = (await res.json()) as DeparturesResponse;
-        setFeed(data);
+        setFeed(result.data);
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') return;
         setError(err instanceof Error ? err.message : 'Unable to load NJ Transit departures.');
@@ -132,14 +119,26 @@ export default function App() {
     [flashHudBanner],
   );
 
-  // Fetch departures on station/line/session change and auto-refresh interval
+  // Fetch departures once runtime mode is detected, on station/line/session change, and on interval
   useEffect(() => {
+    if (!backendStatus) return;
     const controller = new AbortController();
     const token = njtSession?.sessionToken ?? null;
-    void fetchDepartures(activeStation.code, lineFilter, token, controller.signal);
+    void fetchDepartures(
+      activeStation.code,
+      lineFilter,
+      token,
+      backendStatus.backendAvailable,
+      controller.signal,
+    );
 
     const intervalId = window.setInterval(() => {
-      void fetchDepartures(activeStation.code, lineFilter, token);
+      void fetchDepartures(
+        activeStation.code,
+        lineFilter,
+        token,
+        backendStatus.backendAvailable,
+      );
     }, prefs.refreshSeconds * 1000);
 
     return () => {
@@ -147,6 +146,7 @@ export default function App() {
       window.clearInterval(intervalId);
     };
   }, [
+    backendStatus,
     activeStation.code,
     lineFilter,
     njtSession?.sessionToken,
@@ -195,7 +195,12 @@ export default function App() {
       }
 
       if (gesture === 'single_tap') {
-        void fetchDepartures(activeStation.code, lineFilter, njtSession?.sessionToken ?? null);
+        void fetchDepartures(
+          activeStation.code,
+          lineFilter,
+          njtSession?.sessionToken ?? null,
+          backendStatus?.backendAvailable ?? false,
+        );
         flashHudBanner('SYNCED WITH NJ TRANSIT');
         return;
       }
@@ -231,7 +236,15 @@ export default function App() {
         });
       }
     },
-    [prefs.favorites, activeStation, lineFilter, njtSession?.sessionToken, fetchDepartures, flashHudBanner],
+    [
+      prefs.favorites,
+      activeStation,
+      lineFilter,
+      njtSession?.sessionToken,
+      backendStatus?.backendAvailable,
+      fetchDepartures,
+      flashHudBanner,
+    ],
   );
 
   // Subscribe to physical Even G2 hardware temple/R1 events when in Even Hub WebView
@@ -470,6 +483,7 @@ export default function App() {
                     activeStation.code,
                     lineFilter,
                     njtSession?.sessionToken ?? null,
+                    backendStatus?.backendAvailable ?? false,
                   )
                 }
                 onOpenSetupGuide={() => setActiveTab('guide')}
