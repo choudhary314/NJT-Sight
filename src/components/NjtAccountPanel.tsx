@@ -13,6 +13,7 @@ import {
   disconnectTransitProvider,
   type ConnectCredentialsInput,
 } from '../lib/clientTransitService.ts';
+import { evenHubBridge } from '../lib/evenHubBridge.ts';
 import type {
   DataProviderId,
   NjtEnvironment,
@@ -139,7 +140,9 @@ export function NjtAccountPanel({
                 Session valid until <span className="tabular-nums">{expiresLabel}</span>
               </p>
               <p className="mt-1.5 text-xs text-slate-500">
-                Held strictly in active session memory—never saved to disk or browser storage.
+                {evenHubBridge.isRunningInEvenHubWebView() && session.provider === 'transitland'
+                  ? 'Saved privately inside the Even app on your phone so it reconnects automatically until you tap Disconnect.'
+                  : 'Held strictly in active session memory—never saved to disk or browser storage.'}
               </p>
             </div>
           </div>
@@ -170,8 +173,9 @@ export function NjtAccountPanel({
             Connect Live NJ Transit Data on Your Phone
           </h2>
           <p className="mt-1 text-sm leading-relaxed text-slate-600">
-            Choose a free transit data provider right inside the Even Hub app. Credentials are
-            verified once on the server and never stored on disk or in browser storage.
+            {evenHubBridge.isRunningInEvenHubWebView()
+              ? 'Enter your free Transitland API key once—it is saved privately inside the Even app so you stay connected across restarts until you disconnect.'
+              : 'Choose a free transit data provider right inside the app. Credentials are held in active session memory and never stored in browser storage.'}
           </p>
           {serverEnvConfigured && (
             <p className="mt-2 text-xs text-emerald-700">

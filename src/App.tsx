@@ -13,6 +13,7 @@ import { STATION_BY_CODE } from './data/njtStations.ts';
 import {
   loadStationDepartures,
   probeRuntimeStatus,
+  restoreSavedEvenTransitSession,
   type RuntimeModeStatus,
 } from './lib/clientTransitService.ts';
 import { buildEvenG2HudFrame } from './lib/evenG2Hud.ts';
@@ -59,6 +60,7 @@ export default function App() {
   const [locationError, setLocationError] = useState<string | null>(null);
   const manualStationOverrideRef = useRef(false);
   const autoLocateStageRef = useRef<'none' | 'browser' | 'even'>('none');
+  const savedKeyRestoredRef = useRef(false);
   const gestureTimeoutRef = useRef<number | null>(null);
 
   const activeStation = useMemo(() => {
@@ -86,6 +88,25 @@ export default function App() {
       cancelled = true;
     };
   }, []);
+
+  // Auto-restore Transitland API key saved in Even App's private per-app storage
+  useEffect(() => {
+    if (!backendStatus || !bridgeState.isEvenWebView) return;
+    if (savedKeyRestoredRef.current || njtSession) return;
+    savedKeyRestoredRef.current = true;
+
+    let cancelled = false;
+    void restoreSavedEvenTransitSession(backendStatus.backendAvailable).then((restored) => {
+      if (cancelled || !restored) return;
+      setNjtSession(restored);
+      setPrefs((prev) =>
+        prev.refreshSeconds < 60 ? { ...prev, refreshSeconds: 60 } : prev,
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [backendStatus, bridgeState.isEvenWebView, njtSession]);
 
   const flashHudBanner = useCallback((message: string) => {
     setGestureBanner(message);

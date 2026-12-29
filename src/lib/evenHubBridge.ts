@@ -217,6 +217,27 @@ export class EvenHubBridgeClient {
     }
   }
 
+  public async setNativeStorage(key: string, value: string): Promise<boolean> {
+    const bridge = await this.ensureBridge();
+    if (!bridge) return false;
+    try {
+      return await bridge.setLocalStorage(key, value);
+    } catch {
+      return false;
+    }
+  }
+
+  public async getNativeStorage(key: string): Promise<string | null> {
+    const bridge = await this.ensureBridge();
+    if (!bridge) return null;
+    try {
+      const val = await bridge.getLocalStorage(key);
+      return typeof val === 'string' && val.length > 0 ? val : null;
+    } catch {
+      return null;
+    }
+  }
+
   private updateState(partial: Partial<BridgeConnectionState>): void {
     this.state = { ...this.state, ...partial };
     for (const listener of this.stateListeners) {

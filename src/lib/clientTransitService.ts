@@ -1,5 +1,6 @@
 import { NJT_LINES, STATION_BY_CODE } from '../data/njtStations.ts';
 import { generateDemoDepartures } from '../server/njtDemoEngine.ts';
+import { evenHubBridge } from './evenHubBridge.ts';
 import type {
   BackendStatusResponse,
   DataProviderId,
@@ -17,6 +18,7 @@ const TRANSITLAND_NJT_OPERATOR = 'o-dr5-nj~transit';
 const TRANSITLAND_NJT_RAIL_FEED = 'f-dr5-nj~transit~rail';
 const TRANSITLAND_CACHE_TTL_MS = 45_000;
 const TRANSITLAND_STOP_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const EVEN_STORAGE_TRANSITLAND_KEY = 'njtsight_transitland_apikey';
 
 const TRANSITLAND_SEARCH_HINTS: Record<string, string> = {
   NY: 'New York Penn',
@@ -482,6 +484,9 @@ export async function connectTransitProvider(
     if (!response.ok || !data.sessionToken || !data.label || !data.expiresAt || !data.provider) {
       throw new Error(data.error || 'Could not verify credentials. Please try again.');
     }
+    if (input.provider === 'transitland' && evenHubBridge.isRunningInEvenHubWebView()) {
+      await evenHubBridge.setNativeStorage(EVEN_STORAGE_TRANSITLAND_KEY, input.apiKey.trim());
+    }
     return {
       sessionToken: data.sessionToken,
       provider: data.provider,
@@ -527,6 +532,50 @@ export async function connectTransitProvider(
     expiresAt,
   });
 
+  if (evenHubBridge.isRunningInEvenHubWebView()) {
+    await evenHubBridge.setNativeStorage(EVEN_STORAGE_TRANSITLAND_KEY, trimmedKey);
+  }
+
+  return {
+    sessionToken,
+    provider: 'transitland',
+    label,
+    expiresAt: new Date(expiresAt).toISOString(),
+  };
+}
+
+export async function restoreSavedEvenTransitSession(
+  backendAvailable: boolean,
+): Promise<NjtSessionInfo | null> {
+  if (!evenHubBridge.isRunningInEvenHubWebView()) return null;
+
+  const savedKey = (await evenHubBridge.getNativeStorage(EVEN_STORAGE_TRANSITLAND_KEY))?.trim();
+  if (!savedKey) return null;
+
+  if (backendAvailable) {
+    try {
+      return await connectTransitProvider(
+        { provider: 'transitland', apiKey: savedKey },
+        true,
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  // Standalone phone .ehpk: hydrate session immediately without wasting an extra verification API call
+  const sessionToken = `local_${crypto.randomUUID().replace(/-/g, '')}`;
+  const expiresAt = Date.now() + 23 * 60 * 60 * 1000;
+  const maskedSuffix = savedKey.length >= 4 ? `••••${savedKey.slice(-4)}` : 'Connected';
+  const label = `Transitland (${maskedSuffix})`;
+
+  standaloneSessions.set(sessionToken, {
+    provider: 'transitland',
+    apiKey: savedKey,
+    label,
+    expiresAt,
+  });
+
   return {
     sessionToken,
     provider: 'transitland',
@@ -539,6 +588,10 @@ export async function disconnectTransitProvider(
   sessionToken: string,
   backendAvailable: boolean,
 ): Promise<void> {
+  if (evenHubBridge.isRunningInEvenHubWebView()) {
+    await evenHubBridge.setNativeStorage(EVEN_STORAGE_TRANSITLAND_KEY, '');
+  }
+
   if (sessionToken.startsWith('local_')) {
     standaloneSessions.delete(sessionToken);
     clientScheduleCache.clear();
@@ -593,6 +646,9 @@ export async function loadStationDepartures(params: {
       if (err instanceof DOMException && err.name === 'AbortError') throw err;
       if (err instanceof Error && err.message === 'UNAUTHORIZED_TRANSITLAND') {
         standaloneSessions.delete(sessionToken);
+        if (evenHubBridge.isRunningInEvenHubWebView()) {
+          void evenHubBridge.setNativeStorage(EVEN_STORAGE_TRANSITLAND_KEY, '');
+        }
         return {
           data: {
             station,
