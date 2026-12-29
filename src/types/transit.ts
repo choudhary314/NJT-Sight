@@ -71,6 +71,7 @@ export interface NjtSessionInfo {
   label: string;
   environment?: NjtEnvironment;
   expiresAt: string;
+  remember30Days?: boolean;
 }
 
 export interface BackendStatusResponse {

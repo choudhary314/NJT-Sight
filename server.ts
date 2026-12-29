@@ -803,6 +803,7 @@ async function startServer() {
       password?: unknown;
       environment?: unknown;
       apiKey?: unknown;
+      remember30Days?: unknown;
     };
 
     const provider: DataProviderId = body.provider === 'transitland' ? 'transitland' : 'njtransit';
@@ -889,12 +890,14 @@ async function startServer() {
         expiresAt,
       });
 
+      const remember30Days = body.remember30Days === true;
       res.json({
         sessionToken,
         provider: 'njtransit',
         label: username,
         environment,
         expiresAt: new Date(expiresAt).toISOString(),
+        remember30Days,
       });
     } catch (err) {
       const message =

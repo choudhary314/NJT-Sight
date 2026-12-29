@@ -53,6 +53,9 @@ export function NjtAccountPanel({
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [environment, setEnvironment] = useState<NjtEnvironment>('production');
+  const [remember30Days, setRemember30Days] = useState(() =>
+    evenHubBridge.isRunningInEvenHubWebView(),
+  );
   const [showPassword, setShowPassword] = useState(false);
 
   const [proxyInput, setProxyInput] = useState(() => proxyBaseUrl || getActiveProxyBaseUrl());
@@ -127,6 +130,7 @@ export function NjtAccountPanel({
         username: trimmedUser,
         password,
         environment,
+        remember30Days,
       };
     }
 
@@ -197,9 +201,13 @@ export function NjtAccountPanel({
               <p className="mt-1.5 text-xs text-slate-500">
                 {evenHubBridge.isRunningInEvenHubWebView()
                   ? session.provider === 'njtransit'
-                    ? 'Encrypted 24-hour session saved privately inside the Even app (your password is never stored) so you stay signed in across restarts until it expires or you tap Disconnect.'
+                    ? session.remember30Days
+                      ? 'Encrypted 30-day session saved privately inside the Even app—automatically refreshes NJ Transit’s daily token until it expires or you tap Disconnect.'
+                      : 'Encrypted 24-hour session saved privately inside the Even app (your password is never stored) so you stay signed in across restarts until it expires or you tap Disconnect.'
                     : 'Saved privately inside the Even app on your phone so it reconnects automatically until you tap Disconnect.'
-                  : 'Held strictly in active session memory—never saved to disk or browser storage.'}
+                  : session.remember30Days
+                    ? 'Encrypted 30-day auto-refreshing session held in active browser memory (never written to browser storage).'
+                    : 'Held strictly in active session memory—never saved to disk or browser storage.'}
               </p>
             </div>
           </div>
@@ -455,6 +463,23 @@ export function NjtAccountPanel({
                 </div>
               </div>
             </div>
+
+            <label className="flex items-start gap-2.5 cursor-pointer select-none rounded-md border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
+              <input
+                type="checkbox"
+                checked={remember30Days}
+                onChange={(e) => setRemember30Days(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+              />
+              <span className="text-xs leading-relaxed text-slate-600">
+                <span className="font-semibold text-slate-800">
+                  Stay signed in for 30 days
+                </span>{' '}
+                — seals an encrypted auto-refresh token using the Worker&apos;s secret so NJ
+                Transit&apos;s 24-hour token renews silently on your phone without re-entering your
+                login.
+              </span>
+            </label>
 
             <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
               <div className="flex items-center gap-2.5">

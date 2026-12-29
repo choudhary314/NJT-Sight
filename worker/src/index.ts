@@ -37,6 +37,7 @@ const NJT_SCHEDULE_CACHE_TTL_MS = 25_000;
 const TRANSITLAND_SCHEDULE_CACHE_TTL_MS = 45_000;
 const TRANSITLAND_STOP_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const TOKEN_CACHE_TTL_MS = 23 * 60 * 60 * 1000;
+const LONG_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_BODY_BYTES = 16_384;
 const MAX_SCHEDULE_CACHE_ENTRIES = 200;
 const CONNECT_RATE_WINDOW_MS = 5 * 60 * 1000;
@@ -80,9 +81,15 @@ type SessionPayload =
   | {
       provider: 'njtransit';
       njtToken: string;
+      njtTokenExpiresAt: number;
       label: string;
       environment: NjtEnvironment;
       expiresAt: number;
+      remember30Days?: boolean;
+      autoRefresh?: {
+        username: string;
+        password: string;
+      };
     }
   | {
       provider: 'transitland';
@@ -201,6 +208,7 @@ function buildSecurityHeaders(request: Request, env: WorkerEnv): Headers {
       'Access-Control-Allow-Headers',
       'Authorization, Content-Type, X-Proxy-Key',
     );
+    headers.set('Access-Control-Expose-Headers', 'X-Refreshed-Session-Token');
     headers.set('Access-Control-Max-Age', '86400');
   }
 
@@ -212,8 +220,14 @@ function jsonResponse(
   env: WorkerEnv,
   body: unknown,
   status = 200,
+  extraHeaders?: Record<string, string>,
 ): Response {
   const headers = buildSecurityHeaders(request, env);
+  if (extraHeaders) {
+    for (const [key, value] of Object.entries(extraHeaders)) {
+      headers.set(key, value);
+    }
+  }
   return new Response(JSON.stringify(body), { status, headers });
 }
 
@@ -989,6 +1003,7 @@ export default {
       const username = typeof body.username === 'string' ? body.username.trim() : '';
       const password = typeof body.password === 'string' ? body.password : '';
       const environment: NjtEnvironment = body.environment === 'test' ? 'test' : 'production';
+      const remember30Days = body.remember30Days === true;
 
       if (!username || !password || username.length > 128 || password.length > 256) {
         return jsonResponse(
@@ -1001,9 +1016,20 @@ export default {
 
       try {
         const njtToken = await requestNjtToken(username, password, environment);
-        const expiresAt = Date.now() + TOKEN_CACHE_TTL_MS;
+        const now = Date.now();
+        const njtTokenExpiresAt = now + TOKEN_CACHE_TTL_MS;
+        const expiresAt = now + (remember30Days ? LONG_SESSION_TTL_MS : TOKEN_CACHE_TTL_MS);
         const sessionToken = await sealSessionToken(
-          { provider: 'njtransit', njtToken, label: username, environment, expiresAt },
+          {
+            provider: 'njtransit',
+            njtToken,
+            njtTokenExpiresAt,
+            label: username,
+            environment,
+            expiresAt,
+            remember30Days,
+            ...(remember30Days ? { autoRefresh: { username, password } } : {}),
+          },
           env,
         );
         return jsonResponse(request, env, {
@@ -1012,6 +1038,7 @@ export default {
           label: username,
           environment,
           expiresAt: new Date(expiresAt).toISOString(),
+          remember30Days,
         });
       } catch (err) {
         return jsonResponse(
@@ -1105,19 +1132,78 @@ export default {
           }
         }
 
+        let activeNjtToken = session.njtToken;
+        let refreshedSealedToken: string | undefined;
+
+        const refreshNjtSessionToken = async (): Promise<boolean> => {
+          if (!session.autoRefresh || Date.now() >= session.expiresAt) {
+            return false;
+          }
+          try {
+            const freshToken = await requestNjtToken(
+              session.autoRefresh.username,
+              session.autoRefresh.password,
+              session.environment,
+            );
+            activeNjtToken = freshToken;
+            refreshedSealedToken = await sealSessionToken(
+              {
+                ...session,
+                njtToken: freshToken,
+                njtTokenExpiresAt: Date.now() + TOKEN_CACHE_TTL_MS,
+              },
+              env,
+            );
+            return true;
+          } catch {
+            return false;
+          }
+        };
+
+        // Proactively refresh NJ Transit's 24h token if past its window before serving cached/live data
+        if (
+          typeof session.njtTokenExpiresAt === 'number' &&
+          Date.now() >= session.njtTokenExpiresAt
+        ) {
+          const refreshed = await refreshNjtSessionToken();
+          if (!refreshed) {
+            return jsonResponse(
+              request,
+              env,
+              { error: 'NJ Transit token expired. Please reconnect.', sessionExpired: true },
+              401,
+            );
+          }
+        }
+
+        const extraHeaders = refreshedSealedToken
+          ? { 'X-Refreshed-Session-Token': refreshedSealedToken }
+          : undefined;
+
         const cacheKey = `user:${session.environment}:${rawStation}:${lineFilter ?? 'ALL'}`;
         const cached = scheduleCache.get(cacheKey);
         if (cached && Date.now() < cached.expiresAt) {
-          return jsonResponse(request, env, cached.payload);
+          return jsonResponse(request, env, cached.payload, 200, extraHeaders);
         }
 
         try {
-          const result = await queryNjtScheduleWithToken(
-            session.njtToken,
+          let result = await queryNjtScheduleWithToken(
+            activeNjtToken,
             session.environment,
             station,
             lineFilter,
           );
+          if (result.unauthorized && !refreshedSealedToken) {
+            const refreshed = await refreshNjtSessionToken();
+            if (refreshed) {
+              result = await queryNjtScheduleWithToken(
+                activeNjtToken,
+                session.environment,
+                station,
+                lineFilter,
+              );
+            }
+          }
           if (result.unauthorized) {
             return jsonResponse(
               request,
@@ -1135,18 +1221,34 @@ export default {
             departures: result.departures,
           };
           setScheduleCacheEntry(cacheKey, payload, NJT_SCHEDULE_CACHE_TTL_MS);
-          return jsonResponse(request, env, payload);
+          return jsonResponse(
+            request,
+            env,
+            payload,
+            200,
+            refreshedSealedToken
+              ? { 'X-Refreshed-Session-Token': refreshedSealedToken }
+              : undefined,
+          );
         } catch (err) {
           const msg = err instanceof Error ? err.message : 'Unable to reach NJ Transit API';
-          return jsonResponse(request, env, {
-            station,
-            source: 'demo',
-            provider: 'demo',
-            updatedAt: new Date().toISOString(),
-            nextRefreshSeconds: Math.round(NJT_SCHEDULE_CACHE_TTL_MS / 1000),
-            departures: generateDemoDepartures(station, lineFilter),
-            notice: `Live NJ Transit feed temporarily unreachable (${msg}). Showing demo departures.`,
-          } satisfies DeparturesResponse);
+          return jsonResponse(
+            request,
+            env,
+            {
+              station,
+              source: 'demo',
+              provider: 'demo',
+              updatedAt: new Date().toISOString(),
+              nextRefreshSeconds: Math.round(NJT_SCHEDULE_CACHE_TTL_MS / 1000),
+              departures: generateDemoDepartures(station, lineFilter),
+              notice: `Live NJ Transit feed temporarily unreachable (${msg}). Showing demo departures.`,
+            } satisfies DeparturesResponse,
+            200,
+            refreshedSealedToken
+              ? { 'X-Refreshed-Session-Token': refreshedSealedToken }
+              : undefined,
+          );
         }
       }
 

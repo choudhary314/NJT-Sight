@@ -151,6 +151,13 @@ export default function App() {
         if (result.sessionExpired) {
           setNjtSession(null);
           flashHudBanner('SESSION EXPIRED');
+        } else if (result.refreshedSessionToken) {
+          const nextToken = result.refreshedSessionToken;
+          setNjtSession((prev) =>
+            prev && prev.sessionToken !== nextToken
+              ? { ...prev, sessionToken: nextToken }
+              : prev,
+          );
         }
         setFeed(result.data);
       } catch (err) {

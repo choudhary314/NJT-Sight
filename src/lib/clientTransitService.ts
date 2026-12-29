@@ -555,6 +555,7 @@ export type ConnectCredentialsInput =
       username: string;
       password: string;
       environment: NjtEnvironment;
+      remember30Days?: boolean;
     };
 
 export async function connectTransitProvider(
@@ -580,6 +581,7 @@ export async function connectTransitProvider(
       label: data.label,
       environment: data.environment,
       expiresAt: data.expiresAt,
+      remember30Days: Boolean(data.remember30Days),
     };
 
     if (evenHubBridge.isRunningInEvenHubWebView()) {
@@ -684,6 +686,7 @@ export async function restoreSavedEvenTransitSession(
             label: parsed.label,
             environment: parsed.environment === 'test' ? 'test' : 'production',
             expiresAt: parsed.expiresAt,
+            remember30Days: Boolean(parsed.remember30Days),
           };
         }
       } catch {
@@ -758,7 +761,11 @@ export async function loadStationDepartures(params: {
   sessionToken: string | null;
   backendAvailable: boolean;
   signal?: AbortSignal;
-}): Promise<{ data: DeparturesResponse; sessionExpired?: boolean }> {
+}): Promise<{
+  data: DeparturesResponse;
+  sessionExpired?: boolean;
+  refreshedSessionToken?: string;
+}> {
   const { stationCode, lineFilter, sessionToken, backendAvailable, signal } = params;
   const station = STATION_BY_CODE.get(stationCode) ?? STATION_BY_CODE.get('NY')!;
 
@@ -861,8 +868,24 @@ export async function loadStationDepartures(params: {
       throw new Error(body.error || `Server responded with HTTP ${res.status}`);
     }
 
+    const refreshedToken = res.headers.get('X-Refreshed-Session-Token')?.trim() || undefined;
+    if (refreshedToken && evenHubBridge.isRunningInEvenHubWebView()) {
+      void evenHubBridge.getNativeStorage(EVEN_STORAGE_NJT_SESSION_KEY).then((raw) => {
+        if (!raw) return;
+        try {
+          const parsed = JSON.parse(raw) as Record<string, unknown>;
+          void evenHubBridge.setNativeStorage(
+            EVEN_STORAGE_NJT_SESSION_KEY,
+            JSON.stringify({ ...parsed, sessionToken: refreshedToken }),
+          );
+        } catch {
+          // Ignore malformed entry
+        }
+      });
+    }
+
     const data = (await res.json()) as DeparturesResponse;
-    return { data };
+    return { data, refreshedSessionToken: refreshedToken };
   }
 
   // 3. Standalone phone Demo Mode (100% local, zero server needed)
