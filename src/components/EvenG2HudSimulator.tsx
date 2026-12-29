@@ -9,7 +9,12 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import platformPovImage from '../assets/images/njt_platform_pov_1798573713532.jpg';
-import type { EvenG2HudFrame } from '../lib/evenG2Hud.ts';
+import {
+  G2_DISPLAY_HEIGHT,
+  G2_DISPLAY_WIDTH,
+  type EvenG2HudFrame,
+  type HudTextContainer,
+} from '../lib/evenG2Hud.ts';
 import type {
   BridgeConnectionState,
   G2GestureAction,
@@ -29,16 +34,30 @@ interface EvenG2HudSimulatorProps {
   onToggleBackdrop: () => void;
 }
 
-const BRIGHTNESS_OPACITY: Record<1 | 2 | 3 | 4, string> = {
-  1: 'opacity-55',
-  2: 'opacity-72',
-  3: 'opacity-88',
-  4: 'opacity-100',
-};
+function getBorderColorClass(borderColor: number): string {
+  if (borderColor >= 11) return 'border-[#4BF28A]/85';
+  if (borderColor >= 8) return 'border-[#38E57C]/60';
+  if (borderColor >= 6) return 'border-[#38E57C]/42';
+  return 'border-[#38E57C]/28';
+}
+
+function getTextBrightnessClass(textColor: number): string {
+  if (textColor >= 4) return 'g2-phosphor-high';
+  if (textColor === 3) return 'g2-phosphor-mid';
+  return 'g2-phosphor-low';
+}
+
+function getContainerPositionStyle(container: HudTextContainer) {
+  return {
+    left: `${(container.xPosition / G2_DISPLAY_WIDTH) * 100}%`,
+    top: `${(container.yPosition / G2_DISPLAY_HEIGHT) * 100}%`,
+    width: `${(container.width / G2_DISPLAY_WIDTH) * 100}%`,
+    height: `${(container.height / G2_DISPLAY_HEIGHT) * 100}%`,
+  };
+}
 
 export function EvenG2HudSimulator({
   frame,
-  loading,
   brightnessLevel,
   lensBackdrop,
   bridgeState,
@@ -51,7 +70,7 @@ export function EvenG2HudSimulator({
 
   return (
     <section
-      aria-label="Even G2 576 by 288 Optical HUD Simulator"
+      aria-label="Even G2 576 by 288 Optical HUD Preview"
       className="bg-white border border-slate-200 rounded-xl overflow-hidden"
     >
       {/* Instrument Header */}
@@ -61,8 +80,8 @@ export function EvenG2HudSimulator({
             Even G2 Optical HUD Preview
           </h2>
           <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-            576 × 288 px · 4-bit monochrome green · {frame.payloadBytes} bytes ·{' '}
-            {bridgeState.isEvenWebView ? bridgeState.lastStatus : 'Browser Simulator'}
+            576 × 288 px · {frame.containers.length} framed containers · {frame.payloadBytes} bytes · LUM {brightnessLevel}/4 ·{' '}
+            {bridgeState.isEvenWebView ? bridgeState.lastStatus : '1:1 Hardware Preview'}
           </p>
         </div>
 
@@ -95,7 +114,7 @@ export function EvenG2HudSimulator({
             }`}
           >
             <Grid className="h-3.5 w-3.5" />
-            Container Bounds
+            Container IDs
           </button>
         </div>
       </div>
@@ -103,7 +122,7 @@ export function EvenG2HudSimulator({
       {/* Optical Waveguide Hardware Casing */}
       <div className="bg-[#0B0F14] px-4 py-6 sm:px-8 sm:py-8">
         <div className="mx-auto max-w-[740px]">
-          {/* Exact 2:1 (576x288) Waveguide Lens Viewport */}
+          {/* Exact 2:1 (576x288) Waveguide Lens Viewport rendering exact frame.containers */}
           <div className="relative aspect-[2/1] w-full overflow-hidden rounded-lg border border-slate-700/80 bg-[#050907] shadow-[inset_0_0_40px_rgba(0,0,0,0.85)]">
             {/* Optional Commuter Platform Through-the-Lens Backdrop */}
             {lensBackdrop === 'platform' && !imgFailed ? (
@@ -113,10 +132,10 @@ export function EvenG2HudSimulator({
                   alt="Commuter point of view looking down an NJ Transit station platform"
                   referrerPolicy="no-referrer"
                   onError={() => setImgFailed(true)}
-                  className="absolute inset-0 h-full w-full object-cover opacity-55 scale-[1.02] blur-[1px]"
+                  className="absolute inset-0 h-full w-full object-cover opacity-50 scale-[1.02] blur-[1px]"
                 />
                 <div
-                  className="absolute inset-0 bg-gradient-to-b from-[#040906]/82 via-[#040906]/68 to-[#040906]/84"
+                  className="absolute inset-0 bg-gradient-to-b from-[#040906]/84 via-[#040906]/72 to-[#040906]/86"
                   aria-hidden="true"
                 />
               </>
@@ -130,133 +149,47 @@ export function EvenG2HudSimulator({
             {/* Micro-LED Waveguide Pixel Matrix */}
             <div className="g2-waveguide-grid pointer-events-none absolute inset-0" aria-hidden="true" />
 
-            {/* 576x288 Container Stack */}
-            <div
-              className={`relative z-10 flex h-full flex-col justify-between p-4 sm:p-6 font-mono transition-opacity duration-150 ${BRIGHTNESS_OPACITY[brightnessLevel]}`}
-            >
-              {/* Container 1: njt-header (y: 0..48) */}
-              <div
-                className={`flex items-center justify-between pb-2 border-b border-[#38E57C]/30 ${
-                  showContainerBounds ? 'outline outline-1 outline-dashed outline-[#4BF28A]/60 px-1.5 py-0.5' : ''
-                }`}
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="g2-phosphor-high text-xs sm:text-sm md:text-base font-bold tracking-wide truncate">
-                    {frame.stationTitle}
-                  </span>
-                  <span className="g2-phosphor-low text-[10px] sm:text-xs whitespace-nowrap shrink-0">
-                    / {frame.lineLabel}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2.5 shrink-0">
-                  <span className="g2-phosphor-low hidden sm:inline text-[10px] sm:text-xs">
-                    {frame.sourceLabel}
-                  </span>
-                  <span className="g2-phosphor-high text-xs sm:text-sm font-semibold tabular-nums">
-                    {frame.clockLabel}
-                  </span>
-                </div>
-              </div>
+            {/* 1:1 576x288 Hardware Container Canvas */}
+            <div className="relative z-10 h-full w-full p-2.5 sm:p-3.5">
+              <div className="relative h-full w-full">
+                {frame.containers.map((container) => {
+                  const lines = container.content.split('\n');
+                  return (
+                    <div
+                      key={container.containerID}
+                      style={getContainerPositionStyle(container)}
+                      className={`absolute overflow-hidden rounded-[4px] border bg-[#050D08]/35 px-1.5 py-1 sm:px-2 sm:py-1.5 ${getBorderColorClass(
+                        container.borderColor,
+                      )} ${
+                        showContainerBounds
+                          ? 'outline outline-1 outline-dashed outline-[#6EFFA6]'
+                          : ''
+                      }`}
+                    >
+                      {showContainerBounds && (
+                        <span className="pointer-events-none absolute right-1 top-0.5 font-mono text-[8px] sm:text-[9px] text-[#6EFFA6]/90 bg-[#050D08]/90 px-1 rounded">
+                          #{container.containerID} {container.containerName}
+                          {container.isEventCapture === 1 ? ' *' : ''}
+                        </span>
+                      )}
 
-              {/* Container 2: njt-departures (y: 56..236) — Next 3 Trains */}
-              <div
-                className={`flex-1 flex flex-col justify-center py-2 ${
-                  showContainerBounds ? 'outline outline-1 outline-dashed outline-[#4BF28A]/60 px-1.5 my-1' : ''
-                }`}
-              >
-                {loading && frame.rows.length === 0 ? (
-                  <div className="space-y-3 py-2">
-                    {[0, 1, 2].map((idx) => (
                       <div
-                        key={idx}
-                        className="h-5 w-full rounded bg-[#38E57C]/15"
-                      />
-                    ))}
-                  </div>
-                ) : frame.rows.length === 0 ? (
-                  <div className="py-4 text-center">
-                    <p className="g2-phosphor-mid text-xs sm:text-sm font-semibold">
-                      NO UPCOMING TRAINS FOR THIS FILTER
-                    </p>
-                    <p className="g2-phosphor-low text-[11px] sm:text-xs mt-1">
-                      DOUBLE TAP TEMPLE TO SHOW ALL LINES
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-2.5 sm:space-y-3.5">
-                    {frame.rows.map((row, index) => {
-                      const isPrimary = index === 0 || row.severity === 'boarding';
-                      const isMuted = row.severity === 'cancelled';
-                      return (
-                        <div
-                          key={`${row.trainId}-${index}`}
-                          className="grid grid-cols-[minmax(0,1.45fr)_auto_auto_auto] items-baseline gap-2 sm:gap-4"
-                        >
-                          <div className="min-w-0 flex items-baseline gap-2">
-                            <span
-                              className={`truncate text-xs sm:text-base md:text-lg font-bold tracking-tight ${
-                                isMuted
-                                  ? 'g2-phosphor-low line-through'
-                                  : isPrimary
-                                    ? 'g2-phosphor-high'
-                                    : 'g2-phosphor-mid'
-                              }`}
-                            >
-                              {row.destination}
-                            </span>
-                            <span className="g2-phosphor-low hidden md:inline text-[11px] shrink-0">
-                              {row.lineCode}
-                            </span>
+                        className={`flex h-full flex-col justify-start font-sans text-[9px] sm:text-[13px] md:text-[15px] leading-[1.32] tracking-tight font-medium ${getTextBrightnessClass(
+                          container.textColor,
+                        )}`}
+                      >
+                        {lines.map((line, lineIdx) => (
+                          <div
+                            key={lineIdx}
+                            className="truncate whitespace-pre tabular-nums"
+                          >
+                            {line || '\u00A0'}
                           </div>
-
-                          <span
-                            className={`text-[11px] sm:text-sm md:text-base font-semibold tabular-nums whitespace-nowrap ${
-                              isMuted ? 'g2-phosphor-low' : 'g2-phosphor-high'
-                            }`}
-                          >
-                            {row.trackLabel}
-                          </span>
-
-                          <span
-                            className={`text-xs sm:text-base md:text-lg font-bold tabular-nums text-right min-w-[3.2rem] whitespace-nowrap ${
-                              isMuted ? 'g2-phosphor-low' : 'g2-phosphor-high'
-                            }`}
-                          >
-                            {row.countdownLabel}
-                          </span>
-
-                          <span
-                            className={`text-[10px] sm:text-xs md:text-sm font-semibold tabular-nums text-right min-w-[5.2rem] sm:min-w-[6.2rem] whitespace-nowrap ${
-                              row.severity === 'boarding'
-                                ? 'g2-phosphor-high underline underline-offset-4'
-                                : row.severity === 'delayed'
-                                  ? 'g2-phosphor-mid'
-                                  : isMuted
-                                    ? 'g2-phosphor-low'
-                                    : 'g2-phosphor-low'
-                            }`}
-                          >
-                            {row.statusLabel}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              {/* Container 3: njt-footer (y: 244..288) */}
-              <div
-                className={`flex items-center justify-between pt-2 border-t border-[#38E57C]/25 ${
-                  showContainerBounds ? 'outline outline-1 outline-dashed outline-[#4BF28A]/60 px-1.5 py-0.5' : ''
-                }`}
-              >
-                <span className="g2-phosphor-low text-[10px] sm:text-xs truncate">
-                  {frame.footerLabel}
-                </span>
-                <span className="g2-phosphor-low text-[10px] sm:text-xs tabular-nums shrink-0 ml-3">
-                  LUM {brightnessLevel}/4
-                </span>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>
