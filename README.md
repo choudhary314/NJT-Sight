@@ -1,30 +1,76 @@
 # NJT Sight
 
-**Heads-up NJ Transit rail departures for Even Realities G2 smart glasses.**
+**See your next three NJ Transit trains right inside your Even Realities G2 glasses.**
 
-NJT Sight is an **Even Hub** plugin and companion web application that projects the next three NJ Transit trains—destination, track, countdown, and status—onto the Even G2's `576 × 288` monochrome green optical waveguide display. It runs standalone on your phone inside the Even app (`.ehpk`) with zero server required, or alongside an Express proxy for NJ Transit's native real-time RailData API.
+NJT Sight brings a clean, glanceable NJ Transit rail departure board—destination, track, countdown, and status—straight to your **Even Realities G2** smart glasses. It automatically opens to the NJ Transit station closest to you, lets you flip through your regular stops hands-free, and runs right from your phone inside the Even app with no server required.
 
-- **Documentation & Interactive Visual Showcase:** [https://choudhary314.github.io/NJT-Sight/](https://choudhary314.github.io/NJT-Sight/)
-- **Target Hardware:** Even Realities G2 (`576 × 288 px`, 4-bit monochrome green LVGL canvas)
-- **SDK:** `@evenrealities/even_hub_sdk` `0.0.16` (Even App `2.2.10+`)
-- **Rail Coverage:** 158 NJ Transit rail stations across all 9 rail lines
-
----
-
-## Key Features
-
-- **7-Container Framed Optical HUD:** Uses native LVGL container borders (`borderWidth`, `borderColor`, `borderRadius`, `paddingLength`) and fixed `27px` line-height column geometry so proportional firmware fonts stay aligned across Destination, Track, ETA, and Status.
-- **Flicker-Free Differential Updates:** Initializes the display once via `createStartUpPageContainer`, then pushes per-container diffs via `textContainerUpgrade` (with automatic `rebuildPageContainer` fallback and BLE reconnect recovery).
-- **Automatic Nearest-Station Detection:** Uses Even Hub's native `bridge.getAppLocation()` (with browser Geolocation fallback) and Haversine matching across all 158 NJ Transit stations to auto-select your closest stop on launch—while immediately yielding to any manual station choice or temple swipe.
-- **Hands-Free Temple & R1 Ring Controls:** Cycle pinned favorites, force-sync departures, filter rail lines, and step optical brightness (`1–4`) directly from the G2 temple touchpad or R1 ring.
-- **Private On-Device Key Persistence:** Saves your Transitland API key inside Even App's private per-app storage (`bridge.setLocalStorage`) so it reconnects automatically across restarts until you tap **Disconnect**.
-- **1:1 Optical Simulator & Payload Inspector:** Preview the exact 7-container `576 × 288` layout in any desktop or mobile browser, inspect live SDK JSON payloads, and simulate every hardware gesture.
+- **Interactive Showcase & Visual Guide:** [https://choudhary314.github.io/NJT-Sight/](https://choudhary314.github.io/NJT-Sight/)
+- **Download Latest `.ehpk`:** [GitHub Releases](https://github.com/choudhary314/NJT-Sight/releases/latest)
+- **Requirements:** Even Realities G2 glasses · Even App `2.2.10` or newer
 
 ---
 
-## 576 × 288 Optical HUD Layout
+## What It Does
 
-Because the Even G2 firmware renders `TextContainerProperty` strings in a proportional sans-serif font at a fixed `27px` line height, NJT Sight splits the canvas into **7 non-overlapping framed containers** (within the SDK's 8-container text limit) so columns never drift or collapse.
+- **Finds your closest station automatically:** Uses your phone's GPS on-device (your coordinates never leave your phone) to match you to the nearest of all **158 NJ Transit rail stations** across all **9 rail lines**. Pick another station manually anytime and NJT Sight respects your choice.
+- **Hands-free station switching:** Star your regular stops (NY Penn, Newark Penn, Secaucus, Hoboken, Rahway, Woodbridge, Metropark, or any other stop) and swipe through them without pulling out your phone.
+- **Clean, framed glasses display:** Separates Destination, Track, Countdown, and Status into framed boxes so text stays crisp and aligned on the G2's monochrome green lenses.
+- **One-time phone setup:** Works out of the box in Demo Mode, or paste your free Transitland API key once inside the Even app—it stays saved privately on your phone and reconnects automatically until you tap **Disconnect**.
+
+---
+
+## Getting Started on Your Glasses
+
+1. **Download `njt-sight.ehpk`** from the [Releases page](https://github.com/choudhary314/NJT-Sight/releases/latest).
+2. **Install it in the Even App** (`2.2.10+`) and open **NJT Sight** with your G2 glasses connected.
+3. **Allow location (optional)** so NJT Sight opens straight to your nearest station.
+4. **Connect your schedule feed (optional):** Open the **Account & Setup** tab and paste a free [Transitland](https://www.transit.land/) API key once.
+
+### Data Feed Options
+
+| Feed Option | Works Standalone on Phone | What You See |
+| :--- | :---: | :--- |
+| **Demo Mode** | Yes (zero setup) | Realistic simulated departures, tracks, and statuses for testing |
+| **Transitland Free Key** | Yes (saved privately on phone) | Official published NJ Transit rail schedules* |
+| **NJ Transit RailData** | Via optional hosted proxy (`server.ts`) | True real-time DepartureVision delays, boarding alerts, and live track numbers |
+
+*\*NJ Transit gates its live rail delays and track assignments behind free registered developer credentials at [developer.njtransit.com](https://developer.njtransit.com), so open aggregators like Transitland carry NJ Transit's published rail timetable only.*
+
+---
+
+## Controls (G2 Rear Temple TouchBars & Even R1 Ring)
+
+On Even Realities G2 glasses, the **TouchBars** are built into the **rear temple tips behind your ears** on both arms. You can also use the optional **Even R1 Ring** on your index finger (touchpad facing your thumb) for the exact same controls:
+
+| Gesture (G2 Rear Temple Tip or R1 Ring) | Desktop Preview Key | Action |
+| :--- | :---: | :--- |
+| **Swipe Up / Back** | `ArrowUp` | Switch to previous favorite station |
+| **Swipe Down / Forward** | `ArrowDown` | Switch to next favorite station |
+| **Single Tap** | `R` | Refresh departures immediately |
+| **Double Tap** | `L` | Filter by rail line (`All` → `NEC` → `NJCL` → …) |
+| **Press & Hold** | `B` | Step display brightness (`Dim` → `Bright`) |
+
+---
+
+## Supported NJ Transit Rail Lines (158 Stations)
+
+- **NEC** — Northeast Corridor (New York Penn ↔ Trenton)
+- **NJCL** — North Jersey Coast Line (New York Penn / Hoboken ↔ Long Branch / Bay Head)
+- **ME** — Morris & Essex Lines (Morristown Line & Gladstone Branch)
+- **MOBO** — Montclair-Boonton Line
+- **RVL** — Raritan Valley Line
+- **MBPJ** — Main / Bergen County & Port Jervis Lines
+- **PVL** — Pascack Valley Line
+- **ACRL** — Atlantic City Rail Line
+- **PRN** — Princeton Branch (Dinky)
+
+---
+
+## Under the Hood (For Developers)
+
+### 576 × 288 Optical HUD Layout
+
+Even G2 firmware renders `TextContainerProperty` boxes in a proportional font at a fixed `27px` line height. NJT Sight uses **7 non-overlapping framed containers** (within the SDK's 8-container limit) so columns align cleanly without space-padding drift.
 
 ```text
 +--------------------------------------------------+  +------------------+  y: 0..46
@@ -50,110 +96,91 @@ Because the Even G2 firmware renders `TextContainerProperty` strings in a propor
   * Container #3 sets isEventCapture: 1 (exactly one capture container per page)
 ```
 
-### Hardware Container Specification
-
-| ID | Container Name | Position `(x, y)` | Size `(w × h)` | Border (`w / color / r`) | Padding | Text Luminance | Event Capture |
-| :-: | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `1` | `njt-station` | `(0, 0)` | `422 × 46` | `1px / 11 / 4px` | `8px` | Primary (`1..4`) | `0` |
-| `2` | `njt-clock` | `(428, 0)` | `148 × 46` | `1px / 8 / 4px` | `8px` | Primary (`1..4`) | `0` |
-| `3` | `njt-dest` | `(0, 52)` | `226 × 184` | `1px / 12 / 4px` | `8px` | Primary (`1..4`) | **`1`** |
-| `4` | `njt-track` | `(230, 52)` | `88 × 184` | `1px / 9 / 4px` | `8px` | Primary (`1..4`) | `0` |
-| `5` | `njt-eta` | `(322, 52)` | `92 × 184` | `1px / 12 / 4px` | `8px` | Primary (`1..4`) | `0` |
-| `6` | `njt-status` | `(418, 52)` | `158 × 184` | `1px / 7 / 4px` | `8px` | Secondary (`1..3`) | `0` |
-| `7` | `njt-footer` | `(0, 242)` | `576 × 46` | `1px / 6 / 4px` | `8px` | Muted (`1..2`) | `0` |
-
----
-
-## System Architecture
+### System Architecture
 
 ```mermaid
 flowchart LR
   subgraph Phone["Even App WebView (Phone / .ehpk)"]
-    UI["React Companion UI\n1:1 HUD Preview & Station Directory"]
+    UI["React Companion UI\n1:1 HUD Preview & Directory"]
     GPS["Location Service\nHaversine over 158 NJT Stations"]
-    Store["Even App Native Storage\nTransitland Key (Private)"]
+    Store["Even App Private Storage\nSaved Transitland Key"]
     HUD["HUD Frame Builder\n7 Framed LVGL Containers"]
     Bridge["EvenHubBridgeClient\n@evenrealities/even_hub_sdk"]
-    Transit["Client Transit Service\nAuto-detects Standalone vs Proxy"]
+    Transit["Client Transit Service\nStandalone or Proxy"]
   end
 
-  subgraph Glasses["Even Realities G2 Glasses"]
+  subgraph Glasses["Even Realities G2"]
     LVGL["576x288 Waveguide Display\n4-bit Monochrome Green"]
-    Input["Temple Touchpad & R1 Ring\nSwipe / Tap / Double-Tap / Long-Press"]
+    Input["Rear Temple TouchBars & R1 Ring"]
   end
 
   subgraph Providers["Transit Data Sources"]
-    Demo["Local Demo Engine\nZero-Network Schedule Sim"]
-    TL["Transitland v2 REST API\nNJ Transit GTFS Schedule"]
+    Demo["Local Demo Engine"]
+    TL["Transitland v2 REST API\nPublished NJT GTFS"]
     Proxy["Optional Express Proxy\nserver.ts"]
-    NJT["NJ Transit RailData API\nLive Delays & Track Numbers"]
+    NJT["NJ Transit RailData API\nLive Delays & Tracks"]
   end
 
   UI --> HUD --> Bridge
   GPS --> UI
   Store <--> Transit
   UI <--> Transit
-  Bridge <-->|"Flutter InAppWebView -> BLE"| LVGL
+  Bridge <-->|"Flutter Bridge to BLE"| LVGL
   Input -->|"onEvenHubEvent"| Bridge
   Bridge -->|"Gesture Actions"| UI
-
   Transit --> Demo
   Transit -->|"Direct HTTPS"| TL
-  Transit -.->|"Optional VITE_API_BASE_URL"| Proxy
-  Proxy -.->|"In-Memory Bearer Session"| NJT
+  Transit -.->|"Optional Proxy"| Proxy
+  Proxy -.->|"In-Memory Session"| NJT
 ```
 
----
-
-## Startup, GPS & Gesture Lifecycle
+### Startup, GPS & Gesture Sequence
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant User as Commuter (G2 + Phone)
+  participant User as Commuter
   participant App as NJT Sight WebView
-  participant SDK as Even Hub SDK Bridge
+  participant SDK as Even Hub SDK
   participant G2 as Even G2 Glasses
   participant API as Transit Feed
 
   User->>App: Open NJT Sight in Even App
   App->>SDK: waitForEvenAppBridge()
-  par Restore Saved Key
+  par Restore Key
     App->>SDK: getLocalStorage("njtsight_transitland_apikey")
-    SDK-->>App: Saved key (if previously connected)
-  and Detect Nearest Station
-    App->>SDK: getAppLocation(Medium accuracy)
+    SDK-->>App: Saved Transitland key
+  and Nearest Station
+    App->>SDK: getAppLocation(Medium)
     SDK-->>App: Phone GPS (lat, lng)
-    App->>App: Haversine match -> closest of 158 NJT stations
+    App->>App: Haversine match -> closest NJT station
   end
 
-  App->>API: Fetch upcoming departures for station
+  App->>API: Fetch upcoming departures
   API-->>App: Next trains (destination, track, ETA, status)
-  App->>SDK: createStartUpPageContainer(7 framed TextContainers)
-  SDK->>G2: Render 576x288 LVGL grid
+  App->>SDK: createStartUpPageContainer(7 framed boxes)
+  SDK->>G2: Render 576x288 HUD
 
   loop Polling & Clock Tick
-    App->>SDK: textContainerUpgrade(changed containers only)
-    SDK->>G2: Flicker-free differential text update
+    App->>SDK: textContainerUpgrade(changed boxes only)
+    SDK->>G2: Flicker-free differential update
   end
 
-  User->>G2: Swipe Down on temple / R1 ring
+  User->>G2: Swipe rear temple TouchBar or R1 Ring
   G2-->>SDK: onEvenHubEvent(SCROLL_BOTTOM_EVENT)
-  SDK-->>App: Switch to next favorite (locks manual override)
+  SDK-->>App: Switch favorite (locks manual override)
   App->>API: Fetch departures for next favorite
   App->>SDK: textContainerUpgrade(updated columns)
 ```
 
----
-
-## Data Providers & Capabilities
+### Data Provider Routing
 
 ```mermaid
 flowchart TD
   Start["Load Station Departures"] --> Mode{"Runtime Mode?"}
   Mode -->|"Standalone .ehpk (Phone)"| Key{"Transitland Key\nConnected?"}
   Key -->|"Yes"| TL["Transitland v2 REST API\nf-dr5-nj~transit~rail\nPublished NJT GTFS Schedules"]
-  Key -->|"No"| Demo["Local NJT Demo Engine\nSimulated Peak & Off-Peak Trains"]
+  Key -->|"No"| Demo["Local NJT Demo Engine\nSimulated Schedules"]
 
   Mode -->|"Hosted Express Proxy\n(server.ts)"| Creds{"Active Session?"}
   Creds -->|"NJ Transit RailData"| NJT["NJ Transit DepartureVision\nLive Delays, Boarding & Tracks"]
@@ -161,78 +188,16 @@ flowchart TD
   Creds -->|"None"| Demo
 ```
 
-| Provider | Works Standalone on Phone (`.ehpk`) | Live Delays & Boarding | Live Track Numbers | Credential Storage |
-| :--- | :---: | :---: | :---: | :--- |
-| **Demo Mode** | Yes (zero setup) | Simulated | Simulated | None |
-| **Transitland v2 API** | Yes (direct HTTPS) | Published GTFS schedule* | `--` (not in public GTFS) | Even App private storage (`setLocalStorage`) |
-| **NJ Transit RailData** | Requires hosted Express proxy | Yes (real-time DepartureVision) | Yes (live track postings) | Server RAM session token only (24h TTL) |
-
-*\*Note: Verified against Transitland Atlas (`feeds/nj-transit.dmfr.json`)—NJ Transit only publishes static `gtfs` (`rail_data.zip`) to open aggregators and restricts real-time RailData/GTFS-RT behind authenticated developer credentials at [developer.njtransit.com](https://developer.njtransit.com).*
-
----
-
-## Hardware Controls (Even G2 & R1 Ring)
-
-| Hardware Gesture | Desktop Shortcut | Action |
-| :--- | :---: | :--- |
-| **Swipe Up** (`SCROLL_TOP_EVENT`) | `ArrowUp` | Switch to previous pinned favorite station |
-| **Swipe Down** (`SCROLL_BOTTOM_EVENT`) | `ArrowDown` | Switch to next pinned favorite station |
-| **Single Tap** (`CLICK_EVENT`) | `R` | Force-refresh departures immediately |
-| **Double Tap** (`DOUBLE_CLICK_EVENT`) | `L` | Cycle rail line filter (`ALL` → `NEC` → `NJCL` → …) |
-| **Long Press** (`LONG_PRESS_EVENT`) | `B` | Step waveguide luminance (`LUM 1/4` through `4/4`) |
-
----
-
-## Supported NJ Transit Rail Lines (158 Stations)
-
-- **NEC** — Northeast Corridor (New York Penn ↔ Trenton)
-- **NJCL** — North Jersey Coast Line (New York Penn / Hoboken ↔ Long Branch / Bay Head)
-- **ME** — Morris & Essex Lines (Morristown Line & Gladstone Branch)
-- **MOBO** — Montclair-Boonton Line
-- **RVL** — Raritan Valley Line
-- **MBPJ** — Main / Bergen County & Port Jervis Lines
-- **PVL** — Pascack Valley Line
-- **ACRL** — Atlantic City Rail Line
-- **PRN** — Princeton Branch (Dinky)
-
-Default glasses favorites include **NY Penn (`NY`)**, **Newark Penn (`NP`)**, **Secaucus Junction (`SEC`)**, **Hoboken (`HB`)**, **Princeton Junction (`PJ`)**, **Rahway (`RH`)**, **Woodbridge (`WB`)**, and **Metropark (`MP`)**, customizable from the sidebar.
-
----
-
-## Local Development & Packaging for Even Hub
-
-### Prerequisites
-
-- Node.js `20+`
-- Even Hub CLI (`npm install -g @evenrealities/evenhub-cli`)
-- Even App `2.2.10+` paired with Even Realities G2 glasses
-
-### Run Locally (Web Simulator + Express Proxy)
+### Local Development & Manual Packing
 
 ```bash
 npm install
-npm run dev
-```
-
-Open `http://localhost:3000` to use the 1:1 optical HUD simulator, Departure Board, Payload Inspector, and Account & Setup tools.
-
-### Build & Pack `.ehpk` for Even Hub
-
-```bash
-npm install
+npm run dev      # Local simulator at http://localhost:3000
 npm run build
 evenhub pack app.json dist -o njt-sight.ehpk
 ```
 
-Install `njt-sight.ehpk` in the Even Realities app. Permissions declared in `app.json`:
-- `network` — whitelisted strictly to `https://transit.land`
-- `location` — used on-device to find the nearest NJ Transit rail station
+### Automated Builds & GitHub Pages
 
-### Hosting the Documentation Site on GitHub Pages
-
-This repository includes a self-contained static showcase in `/docs/index.html` with interactive Even G2 SVG drawings and rendered Mermaid diagrams:
-
-1. Push to GitHub (`main` branch).
-2. Open **Settings → Pages** in your GitHub repository.
-3. Under **Build and deployment → Source**, choose **Deploy from a branch**, select **`main`** and folder **`/docs`**, and click **Save**.
-4. Your site will go live at `https://<your-username>.github.io/NJT-Sight/`.
+- **Automated Releases (`.github/workflows/release-evenhub.yml`):** Every push to `main` builds and uploads `njt-sight.ehpk` as an Actions artifact. Bumping `version` in `app.json` (or pushing a `v*` tag / clicking **Run workflow**) automatically publishes a GitHub Release with `njt-sight-v<version>.ehpk`, `njt-sight.ehpk`, and `SHA256SUMS.txt`.
+- **GitHub Pages (`/docs`):** Enable **Settings → Pages → Deploy from a branch → `main` / `/docs`** to host the interactive documentation showcase at `https://choudhary314.github.io/NJT-Sight/`.
