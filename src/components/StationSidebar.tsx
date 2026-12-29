@@ -1,13 +1,23 @@
-import { Search, Star, X } from 'lucide-react';
+import { Loader2, LocateFixed, Search, Star, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import {
+  formatDistanceMiles,
+  type NearestStationMatch,
+} from '../data/njtStationCoords.ts';
 import { NJT_LINE_LIST, NJT_STATIONS, STATION_BY_CODE } from '../data/njtStations.ts';
 import type { NjtStation, RailLineId } from '../types/transit.ts';
 
 interface StationSidebarProps {
   activeStationCode: string;
   favoriteCodes: string[];
+  nearestMatch: NearestStationMatch | null;
+  locatingNearest: boolean;
+  locationError: string | null;
+  autoNearestOnLaunch: boolean;
   onSelectStation: (code: string) => void;
   onToggleFavorite: (code: string) => void;
+  onLocateNearest: () => void;
+  onToggleAutoNearest: (enabled: boolean) => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
 }
@@ -15,8 +25,14 @@ interface StationSidebarProps {
 export function StationSidebar({
   activeStationCode,
   favoriteCodes,
+  nearestMatch,
+  locatingNearest,
+  locationError,
+  autoNearestOnLaunch,
   onSelectStation,
   onToggleFavorite,
+  onLocateNearest,
+  onToggleAutoNearest,
   mobileOpen,
   onCloseMobile,
 }: StationSidebarProps) {
@@ -51,6 +67,9 @@ export function StationSidebar({
     onCloseMobile();
   };
 
+  const isOnNearest =
+    nearestMatch !== null && nearestMatch.station.code === activeStationCode;
+
   const sidebarContent = (
     <div className="flex h-full flex-col bg-white border-r border-slate-200">
       {/* Brand Zone */}
@@ -68,8 +87,65 @@ export function StationSidebar({
         </button>
       </div>
 
+      {/* Nearest Station GPS Switcher */}
+      <div className="px-4 py-3 border-b border-slate-200 shrink-0 space-y-2">
+        <button
+          type="button"
+          onClick={() => {
+            onLocateNearest();
+            onCloseMobile();
+          }}
+          disabled={locatingNearest}
+          className={`flex w-full items-center justify-between gap-2 rounded-md border px-3 py-2 text-left text-xs font-medium transition-colors disabled:opacity-60 ${
+            isOnNearest
+              ? 'border-slate-900 bg-slate-900 text-white'
+              : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-slate-400 hover:bg-slate-100'
+          }`}
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            {locatingNearest ? (
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+            ) : (
+              <LocateFixed className="h-3.5 w-3.5 shrink-0" />
+            )}
+            <span className="truncate">
+              {locatingNearest
+                ? 'Finding nearest station...'
+                : nearestMatch
+                  ? `Nearest: ${nearestMatch.station.name}`
+                  : 'Switch to Nearest Station'}
+            </span>
+          </span>
+          {nearestMatch && !locatingNearest && (
+            <span
+              className={`font-mono text-[11px] tabular-nums shrink-0 ${
+                isOnNearest ? 'text-slate-300' : 'text-slate-500'
+              }`}
+            >
+              {formatDistanceMiles(nearestMatch.distanceMiles)}
+            </span>
+          )}
+        </button>
+
+        <label className="flex items-center justify-between px-0.5 text-xs text-slate-600 cursor-pointer select-none">
+          <span>Auto-select nearest on open</span>
+          <input
+            type="checkbox"
+            checked={autoNearestOnLaunch}
+            onChange={(e) => onToggleAutoNearest(e.target.checked)}
+            className="h-3.5 w-3.5 rounded border-slate-300 accent-slate-900 cursor-pointer"
+          />
+        </label>
+
+        {locationError && (
+          <p className="px-0.5 text-[11px] leading-snug text-slate-500">
+            {locationError}
+          </p>
+        )}
+      </div>
+
       {/* Starred Favorites (Temple-Swipe Cycle Order) */}
-      <div className="px-4 pt-4 pb-3 border-b border-slate-200 shrink-0">
+      <div className="px-4 pt-3.5 pb-3 border-b border-slate-200 shrink-0">
         <div className="flex items-center justify-between px-1 mb-2">
           <h2 className="text-xs font-semibold text-slate-500">
             Glasses Favorites

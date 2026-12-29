@@ -11,6 +11,7 @@ export interface CommuterPreferences {
   refreshSeconds: 15 | 30 | 60;
   brightnessLevel: 1 | 2 | 3 | 4;
   lensBackdrop: LensBackdropMode;
+  autoNearestOnLaunch: boolean;
   favoritesMigratedV2?: boolean;
 }
 
@@ -20,6 +21,7 @@ const DEFAULT_PREFS: CommuterPreferences = {
   refreshSeconds: 30,
   brightnessLevel: 4,
   lensBackdrop: 'platform',
+  autoNearestOnLaunch: true,
   favoritesMigratedV2: true,
 };
 
@@ -61,12 +63,18 @@ export function loadCommuterPreferences(): CommuterPreferences {
         ? parsed.lensBackdrop
         : DEFAULT_PREFS.lensBackdrop;
 
+    const autoNearestOnLaunch =
+      typeof parsed.autoNearestOnLaunch === 'boolean'
+        ? parsed.autoNearestOnLaunch
+        : DEFAULT_PREFS.autoNearestOnLaunch;
+
     return {
       activeStation,
       favorites: mergedFavorites.length > 0 ? mergedFavorites : DEFAULT_PREFS.favorites,
       refreshSeconds,
       brightnessLevel,
       lensBackdrop,
+      autoNearestOnLaunch,
       favoritesMigratedV2: true,
     };
   } catch {

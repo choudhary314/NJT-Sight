@@ -13,6 +13,10 @@
       "whitelist": [
         "https://transit.land"
       ]
+    },
+    {
+      "name": "location",
+      "desc": "Finds the nearest NJ Transit rail station to automatically show departures for your current stop."
     }
   ],
   "supported_languages": [

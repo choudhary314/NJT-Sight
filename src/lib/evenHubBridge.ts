@@ -1,4 +1,5 @@
 import {
+  AppLocationAccuracy,
   CreateStartUpPageContainer,
   DeviceConnectType,
   OsEventTypeList,
@@ -7,6 +8,7 @@ import {
   TextContainerProperty,
   TextContainerUpgrade,
   waitForEvenAppBridge,
+  type AppLocation,
   type DeviceStatus,
   type EvenAppBridge,
   type EvenHubEvent,
@@ -191,6 +193,24 @@ export class EvenHubBridgeClient {
     return () => {
       this.gestureListeners.delete(onGesture);
     };
+  }
+
+  public async getAppLocation(options?: {
+    highAccuracy?: boolean;
+    timeoutMs?: number;
+  }): Promise<AppLocation | null> {
+    const bridge = await this.ensureBridge();
+    if (!bridge) return null;
+    try {
+      return await bridge.getAppLocation({
+        accuracy: options?.highAccuracy
+          ? AppLocationAccuracy.High
+          : AppLocationAccuracy.Medium,
+        timeoutMs: options?.timeoutMs ?? 8000,
+      });
+    } catch {
+      return null;
+    }
   }
 
   private updateState(partial: Partial<BridgeConnectionState>): void {

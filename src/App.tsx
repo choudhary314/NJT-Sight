@@ -1,10 +1,14 @@
-import { Menu, RefreshCw } from 'lucide-react';
+import { Loader2, LocateFixed, Menu, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DepartureBoard } from './components/DepartureBoard.tsx';
 import { EvenG2HudSimulator } from './components/EvenG2HudSimulator.tsx';
 import { PayloadInspectorView } from './components/PayloadInspectorView.tsx';
 import { SetupGuideView } from './components/SetupGuideView.tsx';
 import { StationSidebar } from './components/StationSidebar.tsx';
+import {
+  formatDistanceMiles,
+  type NearestStationMatch,
+} from './data/njtStationCoords.ts';
 import { STATION_BY_CODE } from './data/njtStations.ts';
 import {
   loadStationDepartures,
@@ -18,6 +22,7 @@ import {
   type BridgeDispatchRecord,
   type G2GestureAction,
 } from './lib/evenHubBridge.ts';
+import { locateNearestNjtStation } from './lib/locationService.ts';
 import {
   loadCommuterPreferences,
   saveCommuterPreferences,
@@ -49,6 +54,11 @@ export default function App() {
   const [bridgeState, setBridgeState] = useState<BridgeConnectionState>(() =>
     evenHubBridge.getState(),
   );
+  const [nearestMatch, setNearestMatch] = useState<NearestStationMatch | null>(null);
+  const [locatingNearest, setLocatingNearest] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const manualStationOverrideRef = useRef(false);
+  const autoLocateStageRef = useRef<'none' | 'browser' | 'even'>('none');
   const gestureTimeoutRef = useRef<number | null>(null);
 
   const activeStation = useMemo(() => {
@@ -157,7 +167,63 @@ export default function App() {
     fetchDepartures,
   ]);
 
+  const handleLocateNearest = useCallback(
+    async (options?: { isAuto?: boolean }) => {
+      const isAuto = Boolean(options?.isAuto);
+      if (isAuto && manualStationOverrideRef.current) return;
+
+      if (!isAuto) {
+        // Explicit user tap re-enables nearest mode until the user manually switches again
+        manualStationOverrideRef.current = false;
+      }
+
+      setLocatingNearest(true);
+      setLocationError(null);
+      try {
+        const result = await locateNearestNjtStation({ highAccuracy: !isAuto });
+        if (!result.ok) {
+          if (!isAuto) {
+            setLocationError(result.error);
+          }
+          return;
+        }
+
+        setNearestMatch(result.match);
+
+        // Never override if the user manually picked a station while GPS was resolving
+        if (isAuto && manualStationOverrideRef.current) {
+          return;
+        }
+
+        setLineFilter(null);
+        setPrefs((prev) => ({
+          ...prev,
+          activeStation: result.match.station.code,
+        }));
+        const distLabel = formatDistanceMiles(result.match.distanceMiles).toUpperCase();
+        flashHudBanner(`NEAREST: ${result.match.station.hudName} (${distLabel})`);
+      } finally {
+        setLocatingNearest(false);
+      }
+    },
+    [flashHudBanner],
+  );
+
+  // Auto-switch to nearest station on app launch when enabled (and retry via native bridge if Flutter injects late)
+  useEffect(() => {
+    if (!prefs.autoNearestOnLaunch) return;
+    if (manualStationOverrideRef.current) return;
+
+    const targetStage: 'browser' | 'even' = bridgeState.isEvenWebView ? 'even' : 'browser';
+    if (autoLocateStageRef.current === 'even') return;
+    if (autoLocateStageRef.current === targetStage) return;
+
+    autoLocateStageRef.current = targetStage;
+    void handleLocateNearest({ isAuto: true });
+  }, [prefs.autoNearestOnLaunch, bridgeState.isEvenWebView, handleLocateNearest]);
+
   const handleSelectStation = useCallback((code: string) => {
+    manualStationOverrideRef.current = true;
     setLineFilter(null);
     setPrefs((prev) => ({ ...prev, activeStation: code }));
   }, []);
@@ -191,6 +257,7 @@ export default function App() {
         }
         const nextCode = favs[nextIdx];
         const nextStation = STATION_BY_CODE.get(nextCode);
+        manualStationOverrideRef.current = true;
         setLineFilter(null);
         setPrefs((prev) => ({ ...prev, activeStation: nextCode }));
         flashHudBanner(`SWITCHED TO ${nextStation?.hudName ?? nextCode}`);
@@ -343,12 +410,20 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex bg-[#F8FAFC] text-[#0F172A]">
-      {/* Left Navigation Sidebar (Favorites + Full NJ Transit Rail Directory) */}
+      {/* Left Navigation Sidebar (Nearest Station + Favorites + Full NJ Transit Rail Directory) */}
       <StationSidebar
         activeStationCode={activeStation.code}
         favoriteCodes={prefs.favorites}
+        nearestMatch={nearestMatch}
+        locatingNearest={locatingNearest}
+        locationError={locationError}
+        autoNearestOnLaunch={prefs.autoNearestOnLaunch}
         onSelectStation={handleSelectStation}
         onToggleFavorite={handleToggleFavorite}
+        onLocateNearest={() => void handleLocateNearest({ isAuto: false })}
+        onToggleAutoNearest={(enabled) =>
+          setPrefs((prev) => ({ ...prev, autoNearestOnLaunch: enabled }))
+        }
         mobileOpen={mobileDrawerOpen}
         onCloseMobile={() => setMobileDrawerOpen(false)}
       />
@@ -356,7 +431,7 @@ export default function App() {
       {/* Right Main Column */}
       <div className="flex flex-1 min-w-0 flex-col">
         {/* Top Bar Contract: Single Row, 3 Clean Zones */}
-        <header className="sticky top-0 z-30 flex h-[60px] items-center justify-between gap-6 border-b border-slate-200 bg-white px-4 sm:px-6">
+        <header className="sticky top-0 z-30 flex h-[60px] items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 sm:px-6">
           {/* Zone 1: Contextual Breadcrumb & Mobile Drawer Trigger */}
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -380,6 +455,11 @@ export default function App() {
               <span className="font-mono text-xs text-slate-500 whitespace-nowrap shrink-0">
                 {activeStation.code}
               </span>
+              {nearestMatch?.station.code === activeStation.code && (
+                <span className="hidden md:inline font-mono text-xs text-slate-400 tabular-nums whitespace-nowrap shrink-0">
+                  · {formatDistanceMiles(nearestMatch.distanceMiles)}
+                </span>
+              )}
             </div>
           </div>
 
@@ -410,16 +490,31 @@ export default function App() {
             ))}
           </nav>
 
-          {/* Zone 3: Single Primary Action */}
-          <div className="flex items-center shrink-0">
+          {/* Zone 3: Nearest Station & Refresh Actions */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleLocateNearest({ isAuto: false })}
+              disabled={locatingNearest}
+              aria-label="Switch to nearest NJ Transit station"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-60 whitespace-nowrap shrink-0 transition-colors"
+            >
+              {locatingNearest ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <LocateFixed className="h-3.5 w-3.5 text-slate-500" />
+              )}
+              <span className="hidden sm:inline">Nearest</span>
+            </button>
             <button
               type="button"
               onClick={() => handleGesture('single_tap')}
               disabled={loading}
-              className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap shrink-0 transition-colors"
+              className="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-3.5 sm:px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap shrink-0 transition-colors"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Refresh Feed
+              <span className="hidden sm:inline">Refresh Feed</span>
+              <span className="sm:hidden">Sync</span>
             </button>
           </div>
         </header>
