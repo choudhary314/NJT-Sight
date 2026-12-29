@@ -39,10 +39,12 @@ export function SetupGuideView({
   };
 
   const activeFeedSummary = session
-    ? `Live (${session.username} · ${session.environment})`
+    ? session.provider === 'transitland'
+      ? `Live via Transitland (${session.label})`
+      : `Live via NJ Transit (${session.label} · ${session.environment ?? 'production'})`
     : backendStatus?.configured
-      ? `Live (Server default · ${backendStatus.environment})`
-      : 'Demo Mode (Sign in below for live trains)';
+      ? `Live (${backendStatus.provider === 'transitland' ? 'Transitland' : 'NJ Transit'} server default)`
+      : 'Demo Mode (Connect above for live trains)';
 
   return (
     <div className="space-y-6">
@@ -62,9 +64,10 @@ export function SetupGuideView({
         <p className="mt-2 text-sm leading-relaxed text-slate-600 max-w-3xl">
           When someone installs this plugin from Even Hub onto their phone, they open this{' '}
           <span className="font-medium text-slate-900">Account &amp; Setup</span> view inside the
-          Even Realities app, sign in with their own free NJ Transit Developer Portal login, and
-          immediately receive live track assignments on their G2 lenses. No hardcoded server keys
-          are required to share the plugin with other commuters.
+          Even Realities app, connect either a free{' '}
+          <span className="font-medium text-slate-900">Transitland API key</span> (instant) or
+          their <span className="font-medium text-slate-900">NJ Transit Developer Portal</span>{' '}
+          login (live track numbers), and stream departures directly to their G2 lenses.
         </p>
 
         <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3 border-t border-slate-100 pt-5">
@@ -77,7 +80,7 @@ export function SetupGuideView({
           <div>
             <div className="text-xs font-medium text-slate-500">Token &amp; Schedule Cache</div>
             <div className="mt-1 text-sm font-semibold text-slate-900 tabular-nums">
-              23h session · {backendStatus?.cacheSeconds ?? 25}s departures
+              23h session · {session?.provider === 'transitland' ? 45 : backendStatus?.cacheSeconds ?? 25}s departures
             </div>
           </div>
           <div>
@@ -94,23 +97,37 @@ export function SetupGuideView({
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-2xl">
             <h3 className="text-base font-bold text-slate-900">
-              01. Get a Free NJ Transit RailData Login
+              01. Pick a Free Live Data Provider
             </h3>
             <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-              Each user registers a free account on the NJ Transit Developer Portal, selects the{' '}
-              <span className="font-medium text-slate-900">RailData</span> feed, and signs in above
-              once approved. Both Test Sandbox and Production credentials are supported.
+              For the fastest setup, sign up on{' '}
+              <span className="font-medium text-slate-900">Transitland</span> and generate a free
+              Explorer API key (5,000 requests/month, NJ Transit Rail GTFS &amp; GTFS-RT). For
+              dynamic last-minute track numbers and boarding alerts at NY Penn and Hoboken, register
+              for a free <span className="font-medium text-slate-900">NJ Transit RailData</span>{' '}
+              account.
             </p>
           </div>
-          <a
-            href="https://developer.njtransit.com/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-900 hover:bg-slate-50 whitespace-nowrap shrink-0"
-          >
-            NJ Transit Developer Portal
-            <ExternalLink className="h-3.5 w-3.5 text-slate-500" />
-          </a>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <a
+              href="https://www.transit.land/explore/operators"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-900 hover:bg-slate-50 whitespace-nowrap shrink-0"
+            >
+              Transitland Portal
+              <ExternalLink className="h-3.5 w-3.5 text-slate-500" />
+            </a>
+            <a
+              href="https://developer.njtransit.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-900 hover:bg-slate-50 whitespace-nowrap shrink-0"
+            >
+              NJ Transit Portal
+              <ExternalLink className="h-3.5 w-3.5 text-slate-500" />
+            </a>
+          </div>
         </div>
       </section>
 

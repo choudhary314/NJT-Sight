@@ -82,6 +82,7 @@ export function buildEvenG2HudFrame(params: {
   departures: TrainDeparture[];
   lineFilter: RailLineId | null;
   source: 'live' | 'demo';
+  provider?: 'njtransit' | 'transitland' | 'demo';
   favoriteIndex: number;
   favoriteTotal: number;
   gestureBanner?: string | null;
@@ -92,6 +93,7 @@ export function buildEvenG2HudFrame(params: {
     departures,
     lineFilter,
     source,
+    provider = source === 'live' ? 'njtransit' : 'demo',
     favoriteIndex,
     favoriteTotal,
     gestureBanner,
@@ -107,7 +109,12 @@ export function buildEvenG2HudFrame(params: {
 
   const lineLabel = lineFilter ? lineFilter : 'ALL LINES';
   const stationTitle = `${station.hudName} [${station.code}]`;
-  const sourceLabel = source === 'live' ? 'NJT LIVE' : 'DEMO FEED';
+  const sourceLabel =
+    source === 'demo'
+      ? 'DEMO FEED'
+      : provider === 'transitland'
+        ? 'TRANSITLAND'
+        : 'NJT LIVE';
 
   const headerLeft = `${stationTitle} · ${lineLabel}`;
   const headerText = `${padRight(headerLeft, 29)} ${padLeft(clockLabel, 8)}`;

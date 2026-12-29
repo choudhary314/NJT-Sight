@@ -273,11 +273,14 @@ export default function App() {
 
   const hudFrame = useMemo(() => {
     const favIndex = prefs.favorites.indexOf(activeStation.code);
+    const activeProvider =
+      feed?.provider ?? njtSession?.provider ?? backendStatus?.provider ?? 'demo';
     return buildEvenG2HudFrame({
       station: activeStation,
       departures: feed?.station.code === activeStation.code ? feed.departures : [],
       lineFilter,
       source: feed?.source ?? (njtSession ? 'live' : backendStatus?.mode ?? 'demo'),
+      provider: activeProvider,
       favoriteIndex: favIndex,
       favoriteTotal: prefs.favorites.length,
       gestureBanner,
@@ -289,6 +292,7 @@ export default function App() {
     lineFilter,
     njtSession,
     backendStatus?.mode,
+    backendStatus?.provider,
     prefs.favorites,
     gestureBanner,
     clockTick,
@@ -445,7 +449,10 @@ export default function App() {
               <DepartureBoard
                 station={activeStation}
                 departures={feed?.station.code === activeStation.code ? feed.departures : []}
-                source={feed?.source ?? backendStatus?.mode ?? 'demo'}
+                source={feed?.source ?? (njtSession ? 'live' : backendStatus?.mode ?? 'demo')}
+                provider={
+                  feed?.provider ?? njtSession?.provider ?? backendStatus?.provider ?? 'demo'
+                }
                 updatedAt={feed?.updatedAt ?? null}
                 notice={feed?.notice}
                 loading={loading}
@@ -485,8 +492,15 @@ export default function App() {
               session={njtSession}
               onConnected={(nextSession) => {
                 setNjtSession(nextSession);
+                if (nextSession.provider === 'transitland') {
+                  setPrefs((prev) => ({ ...prev, refreshSeconds: 60 }));
+                }
                 setActiveTab('hud');
-                flashHudBanner('NJT LIVE CONNECTED');
+                flashHudBanner(
+                  nextSession.provider === 'transitland'
+                    ? 'TRANSITLAND CONNECTED'
+                    : 'NJT LIVE CONNECTED',
+                );
               }}
               onDisconnected={() => {
                 setNjtSession(null);

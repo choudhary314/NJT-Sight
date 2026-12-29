@@ -14,9 +14,11 @@ import {
 import { generateDemoDepartures } from './src/server/njtDemoEngine.ts';
 import type {
   BackendStatusResponse,
+  DataProviderId,
   DeparturesResponse,
   DepartureStatus,
   NjtEnvironment,
+  NjtStation,
   RailLineId,
   TrainDeparture,
 } from './src/types/transit.ts';
@@ -27,31 +29,64 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
-const SCHEDULE_CACHE_TTL_MS = 25_000;
-const TOKEN_CACHE_TTL_MS = 23 * 60 * 60 * 1000; // NJT tokens last 24h; expire at 23h
+const NJT_SCHEDULE_CACHE_TTL_MS = 25_000;
+const TRANSITLAND_SCHEDULE_CACHE_TTL_MS = 45_000; // Preserve Transitland 5,000 req/mo free quota
+const TRANSITLAND_STOP_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const TOKEN_CACHE_TTL_MS = 23 * 60 * 60 * 1000;
 const MAX_SCHEDULE_CACHE_ENTRIES = 200;
 const MAX_USER_SESSIONS = 500;
 const CONNECT_RATE_WINDOW_MS = 5 * 60 * 1000;
 const CONNECT_RATE_MAX_ATTEMPTS = 12;
 
-// Strictly allowlisted upstream NJ Transit RailData hosts
+// Strictly allowlisted upstream transit API hosts
 const NJT_PROD_BASE = 'https://raildata.njt.gov/api/TrainData';
 const NJT_TEST_BASE = 'https://testraildata.njtransit.com/api/TrainData';
+const TRANSITLAND_API_BASE = 'https://transit.land/api/v2/rest';
+const TRANSITLAND_NJT_OPERATOR = 'o-dr5-nj~transit';
+const TRANSITLAND_NJT_RAIL_FEED = 'f-dr5-nj~transit~rail';
+
+// Helpful search hints for major NJ Transit hubs where GTFS stop names differ slightly
+const TRANSITLAND_SEARCH_HINTS: Record<string, string> = {
+  NY: 'New York Penn',
+  NP: 'Newark Penn',
+  SEC: 'Secaucus',
+  HB: 'Hoboken',
+  ND: 'Newark Broad',
+  NA: 'Newark Liberty',
+  TR: 'Trenton',
+  PH: 'Philadelphia 30th',
+  MSU: 'Montclair State',
+  PJ: 'Princeton Junction',
+};
 
 interface CachedToken {
   value: string;
   expiresAt: number;
 }
 
-interface UserNjtSession {
-  njtToken: string;
-  username: string;
-  environment: NjtEnvironment;
-  expiresAt: number;
-}
+type UserTransitSession =
+  | {
+      provider: 'njtransit';
+      njtToken: string;
+      label: string;
+      environment: NjtEnvironment;
+      expiresAt: number;
+    }
+  | {
+      provider: 'transitland';
+      apiKey: string;
+      label: string;
+      expiresAt: number;
+    };
 
 interface CachedSchedule {
   payload: DeparturesResponse;
+  expiresAt: number;
+}
+
+interface CachedTransitlandStop {
+  onestopId: string;
+  stopName: string;
   expiresAt: number;
 }
 
@@ -61,23 +96,52 @@ interface RateBucket {
 }
 
 let serverEnvToken: CachedToken | null = null;
-const userSessions = new Map<string, UserNjtSession>();
+const userSessions = new Map<string, UserTransitSession>();
 const scheduleCache = new Map<string, CachedSchedule>();
+const transitlandStopCache = new Map<string, CachedTransitlandStop>();
 const connectRateLimits = new Map<string, RateBucket>();
 
-function getBaseUrl(environment: NjtEnvironment): string {
+function getNjtBaseUrl(environment: NjtEnvironment): string {
   return environment === 'test' ? NJT_TEST_BASE : NJT_PROD_BASE;
 }
 
-function getServerEnvNjtConfig() {
-  const username = (process.env.NJT_USERNAME ?? '').trim();
-  const password = (process.env.NJT_PASSWORD ?? '').trim();
-  const environment: NjtEnvironment =
+function getServerEnvConfig() {
+  const njtUsername = (process.env.NJT_USERNAME ?? '').trim();
+  const njtPassword = (process.env.NJT_PASSWORD ?? '').trim();
+  const njtEnvironment: NjtEnvironment =
     (process.env.NJT_API_ENV ?? 'production').trim().toLowerCase() === 'test'
       ? 'test'
       : 'production';
-  const configured = Boolean(username && password);
-  return { username, password, environment, configured };
+  const transitlandApiKey = (process.env.TRANSITLAND_API_KEY ?? '').trim();
+
+  if (njtUsername && njtPassword) {
+    return {
+      configured: true,
+      provider: 'njtransit' as const,
+      njtUsername,
+      njtPassword,
+      njtEnvironment,
+      transitlandApiKey,
+    };
+  }
+  if (transitlandApiKey) {
+    return {
+      configured: true,
+      provider: 'transitland' as const,
+      njtUsername,
+      njtPassword,
+      njtEnvironment,
+      transitlandApiKey,
+    };
+  }
+  return {
+    configured: false,
+    provider: 'demo' as const,
+    njtUsername,
+    njtPassword,
+    njtEnvironment,
+    transitlandApiKey,
+  };
 }
 
 function extractBearerToken(authHeader: string | undefined): string | null {
@@ -113,55 +177,7 @@ function checkConnectRateLimit(ipKey: string): boolean {
   return true;
 }
 
-async function requestNjtToken(
-  username: string,
-  password: string,
-  environment: NjtEnvironment,
-): Promise<string> {
-  const baseUrl = getBaseUrl(environment);
-  const formData = new FormData();
-  formData.append('username', username);
-  formData.append('password', password);
-
-  const response = await fetch(`${baseUrl}/getToken`, {
-    method: 'POST',
-    body: formData,
-    signal: AbortSignal.timeout(8000),
-  });
-
-  if (!response.ok) {
-    throw new Error(`NJ Transit returned HTTP ${response.status} while verifying credentials.`);
-  }
-
-  const data = (await response.json()) as {
-    UserToken?: string;
-    token?: string;
-    errorMessage?: string;
-  };
-  const tokenValue = data.UserToken || data.token;
-  if (!tokenValue) {
-    throw new Error(
-      data.errorMessage || 'NJ Transit rejected these credentials. Verify your Developer Portal login.',
-    );
-  }
-
-  return tokenValue;
-}
-
-async function getServerEnvToken(forceRefresh = false): Promise<string> {
-  if (!forceRefresh && serverEnvToken && Date.now() < serverEnvToken.expiresAt) {
-    return serverEnvToken.value;
-  }
-  const { username, password, environment } = getServerEnvNjtConfig();
-  const tokenValue = await requestNjtToken(username, password, environment);
-  serverEnvToken = {
-    value: tokenValue,
-    expiresAt: Date.now() + TOKEN_CACHE_TTL_MS,
-  };
-  return tokenValue;
-}
-
-function mapNjtLineNameToId(rawLine: string, fallbackLines: RailLineId[]): RailLineId {
+function mapLineNameToId(rawLine: string, fallbackLines: RailLineId[]): RailLineId {
   const upper = rawLine.toUpperCase();
   if (upper.includes('NORTHEAST') || upper.includes('NEC')) return 'NEC';
   if (upper.includes('COAST') || upper.includes('NJCL')) return 'NJCL';
@@ -197,11 +213,62 @@ function toHudShortDestination(dest: string): string {
     .replace(/\s+STATION$/i, '')
     .replace(/\s+TERMINAL$/i, '')
     .replace(/NEW YORK PENN/i, 'NY PENN')
+    .replace(/PENN STATION NEW YORK/i, 'NY PENN')
     .replace(/PHILADELPHIA 30TH.*/i, 'PHILA 30TH')
     .replace(/MONTCLAIR STATE.*/i, 'MONTCLAIR ST')
     .trim()
     .toUpperCase();
   return cleaned.length > 13 ? cleaned.slice(0, 13).trim() : cleaned;
+}
+
+// ---------- NJ Transit Native RailData Helpers ----------
+
+async function requestNjtToken(
+  username: string,
+  password: string,
+  environment: NjtEnvironment,
+): Promise<string> {
+  const baseUrl = getNjtBaseUrl(environment);
+  const formData = new FormData();
+  formData.append('username', username);
+  formData.append('password', password);
+
+  const response = await fetch(`${baseUrl}/getToken`, {
+    method: 'POST',
+    body: formData,
+    signal: AbortSignal.timeout(8000),
+  });
+
+  if (!response.ok) {
+    throw new Error(`NJ Transit returned HTTP ${response.status} while verifying credentials.`);
+  }
+
+  const data = (await response.json()) as {
+    UserToken?: string;
+    token?: string;
+    errorMessage?: string;
+  };
+  const tokenValue = data.UserToken || data.token;
+  if (!tokenValue) {
+    throw new Error(
+      data.errorMessage || 'NJ Transit rejected these credentials. Verify your Developer Portal login.',
+    );
+  }
+
+  return tokenValue;
+}
+
+async function getServerEnvNjtToken(forceRefresh = false): Promise<string> {
+  if (!forceRefresh && serverEnvToken && Date.now() < serverEnvToken.expiresAt) {
+    return serverEnvToken.value;
+  }
+  const cfg = getServerEnvConfig();
+  const tokenValue = await requestNjtToken(cfg.njtUsername, cfg.njtPassword, cfg.njtEnvironment);
+  serverEnvToken = {
+    value: tokenValue,
+    expiresAt: Date.now() + TOKEN_CACHE_TTL_MS,
+  };
+  return tokenValue;
 }
 
 interface RawNjtItem {
@@ -219,18 +286,13 @@ interface RawNjtItem {
 async function queryNjtScheduleWithToken(
   token: string,
   environment: NjtEnvironment,
-  stationCode: string,
+  station: NjtStation,
   lineFilter?: RailLineId,
 ): Promise<{ unauthorized: boolean; departures: TrainDeparture[] }> {
-  const station = STATION_BY_CODE.get(stationCode);
-  if (!station) {
-    throw new Error('Unknown station code');
-  }
-
-  const baseUrl = getBaseUrl(environment);
+  const baseUrl = getNjtBaseUrl(environment);
   const body = new FormData();
   body.append('token', token);
-  body.append('station', stationCode);
+  body.append('station', station.code);
   body.append('line', '');
 
   const res = await fetch(`${baseUrl}/getTrainSchedule19Rec`, {
@@ -277,7 +339,7 @@ async function queryNjtScheduleWithToken(
           })
         : '--:--';
 
-      const lineId = mapNjtLineNameToId(
+      const lineId = mapLineNameToId(
         `${item.LINE ?? ''} ${item.LINEABBREVIATION ?? ''}`,
         station.lines,
       );
@@ -307,14 +369,381 @@ async function queryNjtScheduleWithToken(
   return { unauthorized: false, departures: filtered.slice(0, 12) };
 }
 
-function setScheduleCacheEntry(cacheKey: string, payload: DeparturesResponse) {
+// ---------- Transitland v2 REST API Helpers ----------
+
+async function verifyTransitlandApiKey(apiKey: string): Promise<void> {
+  const url = `${TRANSITLAND_API_BASE}/stops?limit=1`;
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: {
+      apikey: apiKey,
+      Accept: 'application/json',
+    },
+    signal: AbortSignal.timeout(8000),
+  });
+
+  if (res.status === 401 || res.status === 403) {
+    throw new Error('Transitland rejected this API key. Check your key in your Transitland dashboard.');
+  }
+  if (res.status === 429) {
+    throw new Error('Transitland API rate limit reached for this key.');
+  }
+  if (!res.ok) {
+    throw new Error(`Transitland returned HTTP ${res.status} while verifying your API key.`);
+  }
+}
+
+interface TransitlandStopCandidate {
+  onestop_id?: string;
+  stop_name?: string;
+  feed_version?: { feed?: { onestop_id?: string } };
+  route_stops?: Array<{ route?: { route_type?: number } }>;
+}
+
+async function fetchTransitlandStopCandidates(
+  apiKey: string,
+  params: URLSearchParams,
+): Promise<TransitlandStopCandidate[]> {
+  const res = await fetch(`${TRANSITLAND_API_BASE}/stops?${params.toString()}`, {
+    method: 'GET',
+    headers: {
+      apikey: apiKey,
+      Accept: 'application/json',
+    },
+    signal: AbortSignal.timeout(8000),
+  });
+
+  if (res.status === 401 || res.status === 403) {
+    throw new Error('UNAUTHORIZED_TRANSITLAND');
+  }
+  if (!res.ok) {
+    throw new Error(`Transitland stop lookup returned HTTP ${res.status}`);
+  }
+
+  const json = (await res.json()) as { stops?: TransitlandStopCandidate[] };
+  return Array.isArray(json.stops) ? json.stops : [];
+}
+
+async function resolveTransitlandStop(
+  apiKey: string,
+  station: NjtStation,
+): Promise<{ onestopId: string; stopName: string }> {
+  const cached = transitlandStopCache.get(station.code);
+  if (cached && Date.now() < cached.expiresAt) {
+    return { onestopId: cached.onestopId, stopName: cached.stopName };
+  }
+
+  const searchTerm = TRANSITLAND_SEARCH_HINTS[station.code] ?? station.name;
+
+  // 1. Primary lookup: NJ Transit Rail GTFS feed
+  let candidates = await fetchTransitlandStopCandidates(
+    apiKey,
+    new URLSearchParams({
+      feed_onestop_id: TRANSITLAND_NJT_RAIL_FEED,
+      search: searchTerm,
+      limit: '15',
+    }),
+  );
+
+  // 2. Fallback: NJ Transit operator across feeds
+  if (candidates.length === 0) {
+    candidates = await fetchTransitlandStopCandidates(
+      apiKey,
+      new URLSearchParams({
+        served_by_onestop_ids: TRANSITLAND_NJT_OPERATOR,
+        search: searchTerm,
+        limit: '15',
+      }),
+    );
+  }
+
+  // 3. Fallback: Search rail stops in the NY/NJ bounding box
+  if (candidates.length === 0) {
+    candidates = await fetchTransitlandStopCandidates(
+      apiKey,
+      new URLSearchParams({
+        search: searchTerm,
+        bbox: '-75.6,39.2,-73.7,41.5',
+        served_by_route_type: '2',
+        limit: '15',
+      }),
+    );
+  }
+
+  if (candidates.length === 0) {
+    throw new Error(`No Transitland rail stop matched "${station.name}"`);
+  }
+
+  const targetLower = station.name.toLowerCase();
+  const scored = candidates
+    .filter((c): c is TransitlandStopCandidate & { onestop_id: string } => Boolean(c.onestop_id))
+    .map((c) => {
+      const nameLower = (c.stop_name ?? '').toLowerCase();
+      const feedId = (c.feed_version?.feed?.onestop_id ?? '').toLowerCase();
+      const hasRailRoute = Boolean(
+        c.route_stops?.some((rs) => rs.route?.route_type === 2 || rs.route?.route_type === 1),
+      );
+      let score = 0;
+      if (feedId.includes('nj~transit') && feedId.includes('rail')) score += 80;
+      else if (feedId.includes('rail')) score += 50;
+      if (hasRailRoute) score += 35;
+      if (nameLower === targetLower) score += 40;
+      else if (nameLower.includes(targetLower) || targetLower.includes(nameLower)) score += 20;
+      if (nameLower.includes('rail') || nameLower.includes('station')) score += 10;
+      if (nameLower.includes('bus') || nameLower.includes('gate')) score -= 30;
+      return { stop: c, score };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  const winner = scored[0]?.stop;
+  if (!winner?.onestop_id) {
+    throw new Error(`Could not resolve Transitland stop ID for "${station.name}"`);
+  }
+
+  const resolved = {
+    onestopId: winner.onestop_id,
+    stopName: winner.stop_name ?? station.name,
+  };
+  transitlandStopCache.set(station.code, {
+    ...resolved,
+    expiresAt: Date.now() + TRANSITLAND_STOP_CACHE_TTL_MS,
+  });
+  return resolved;
+}
+
+interface TransitlandDepartureTime {
+  estimated?: string | null;
+  scheduled?: string | null;
+  estimated_utc?: string | null;
+  scheduled_utc?: string | null;
+  realtime_departure?: number | null;
+  scheduled_departure?: number | null;
+  delay?: number | null;
+}
+
+interface RawTransitlandDeparture {
+  departure?: TransitlandDepartureTime;
+  arrival?: TransitlandDepartureTime;
+  departure_time?: string | null;
+  service_date?: string | null;
+  trip_headsign?: string | null;
+  trip_id?: string | null;
+  trip?: {
+    trip_headsign?: string | null;
+    trip_short_name?: string | null;
+    trip_id?: string | null;
+    route?: {
+      route_short_name?: string | null;
+      route_long_name?: string | null;
+      route_type?: number | null;
+    };
+  };
+  route?: {
+    route_short_name?: string | null;
+    route_long_name?: string | null;
+    route_type?: number | null;
+  };
+  stop?: {
+    platform_code?: string | null;
+    stop_name?: string | null;
+  };
+}
+
+function getEasternMidnightMs(now: Date): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    hour12: false,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(now);
+  const h = Number(parts.find((p) => p.type === 'hour')?.value ?? '0') % 24;
+  const m = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+  const s = Number(parts.find((p) => p.type === 'second')?.value ?? '0');
+  return now.getTime() - (h * 3600 + m * 60 + s) * 1000;
+}
+
+function parseHhMmSsToSeconds(timeStr: string): number | null {
+  const match = timeStr.trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (!match) return null;
+  return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3] ?? '0');
+}
+
+function parseTransitlandTiming(
+  dep: RawTransitlandDeparture,
+  now: Date,
+): { scheduledLabel: string; minutesAway: number; delaySeconds: number } {
+  const block = dep.departure ?? dep.arrival ?? {};
+  const delaySeconds = typeof block.delay === 'number' && Number.isFinite(block.delay) ? block.delay : 0;
+
+  // Prefer UTC timestamps when provided by Transitland v2
+  const estUtcMs = block.estimated_utc ? Date.parse(block.estimated_utc) : NaN;
+  const schedUtcMs = block.scheduled_utc ? Date.parse(block.scheduled_utc) : NaN;
+
+  if (Number.isFinite(estUtcMs) || Number.isFinite(schedUtcMs)) {
+    const baseMs = Number.isFinite(schedUtcMs) ? schedUtcMs : estUtcMs;
+    const effectiveMs = Number.isFinite(estUtcMs) ? estUtcMs : baseMs + delaySeconds * 1000;
+    return {
+      scheduledLabel: new Date(baseMs).toLocaleTimeString('en-US', {
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+        timeZone: 'America/New_York',
+      }),
+      minutesAway: Math.max(0, Math.round((effectiveMs - now.getTime()) / 60_000)),
+      delaySeconds,
+    };
+  }
+
+  // Fallback to local HH:MM:SS strings or seconds-since-midnight
+  const midnightMs = getEasternMidnightMs(now);
+  const schedSecs =
+    typeof block.scheduled_departure === 'number'
+      ? block.scheduled_departure
+      : typeof block.scheduled === 'string'
+        ? parseHhMmSsToSeconds(block.scheduled)
+        : typeof dep.departure_time === 'string'
+          ? parseHhMmSsToSeconds(dep.departure_time)
+          : null;
+
+  const estSecs =
+    typeof block.realtime_departure === 'number'
+      ? block.realtime_departure
+      : typeof block.estimated === 'string'
+        ? parseHhMmSsToSeconds(block.estimated)
+        : null;
+
+  const effectiveSecs = estSecs ?? (schedSecs !== null ? schedSecs + delaySeconds : null);
+  if (schedSecs !== null && effectiveSecs !== null) {
+    const schedDate = new Date(midnightMs + schedSecs * 1000);
+    const effectiveMs = midnightMs + effectiveSecs * 1000;
+    return {
+      scheduledLabel: schedDate.toLocaleTimeString('en-US', {
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+        timeZone: 'America/New_York',
+      }),
+      minutesAway: Math.max(0, Math.round((effectiveMs - now.getTime()) / 60_000)),
+      delaySeconds,
+    };
+  }
+
+  return { scheduledLabel: '--:--', minutesAway: 0, delaySeconds };
+}
+
+async function queryTransitlandDepartures(
+  apiKey: string,
+  station: NjtStation,
+  lineFilter?: RailLineId,
+): Promise<{ unauthorized: boolean; departures: TrainDeparture[] }> {
+  let stopInfo: { onestopId: string; stopName: string };
+  try {
+    stopInfo = await resolveTransitlandStop(apiKey, station);
+  } catch (err) {
+    if (err instanceof Error && err.message === 'UNAUTHORIZED_TRANSITLAND') {
+      return { unauthorized: true, departures: [] };
+    }
+    throw err;
+  }
+
+  const params = new URLSearchParams({
+    next: '7200',
+    limit: '18',
+  });
+
+  const res = await fetch(
+    `${TRANSITLAND_API_BASE}/stops/${encodeURIComponent(stopInfo.onestopId)}/departures?${params.toString()}`,
+    {
+      method: 'GET',
+      headers: {
+        apikey: apiKey,
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(8000),
+    },
+  );
+
+  if (res.status === 401 || res.status === 403) {
+    return { unauthorized: true, departures: [] };
+  }
+  if (!res.ok) {
+    throw new Error(`Transitland departures endpoint returned HTTP ${res.status}`);
+  }
+
+  const json = (await res.json()) as {
+    stops?: Array<{ departures?: RawTransitlandDeparture[] }>;
+  };
+
+  const rawDeps = json.stops?.[0]?.departures ?? [];
+  const now = new Date();
+
+  const mapped: TrainDeparture[] = rawDeps
+    .map((item, idx): TrainDeparture | null => {
+      const routeObj = item.trip?.route ?? item.route;
+      const headsign = (
+        item.trip?.trip_headsign ??
+        item.trip_headsign ??
+        routeObj?.route_long_name ??
+        ''
+      ).trim();
+      if (!headsign) return null;
+
+      const { scheduledLabel, minutesAway, delaySeconds } = parseTransitlandTiming(item, now);
+      const lineRaw = `${routeObj?.route_long_name ?? ''} ${routeObj?.route_short_name ?? ''}`;
+      const lineId = mapLineNameToId(lineRaw, station.lines);
+      const lineMeta = NJT_LINES[lineId];
+
+      let status: DepartureStatus = 'ON TIME';
+      let delayMinutes: number | undefined;
+      if (delaySeconds >= 180) {
+        status = 'DELAYED';
+        delayMinutes = Math.max(1, Math.round(delaySeconds / 60));
+      } else if (minutesAway <= 1) {
+        status = 'BOARDING';
+      }
+
+      const trainId = (
+        item.trip?.trip_short_name ??
+        item.trip?.trip_id ??
+        item.trip_id ??
+        `TL${idx + 1}`
+      )
+        .replace(/^.*:/, '')
+        .slice(0, 8);
+
+      const platformCode = (item.stop?.platform_code ?? '').trim();
+
+      return {
+        trainId,
+        destination: headsign,
+        hudDestination: toHudShortDestination(headsign),
+        lineId,
+        lineName: lineMeta.shortName,
+        lineCode: lineMeta.hudCode,
+        scheduledTime: scheduledLabel,
+        minutesAway,
+        track: platformCode || 'TBD',
+        status,
+        delayMinutes,
+        stopsPreview: [],
+      };
+    })
+    .filter((d): d is TrainDeparture => d !== null)
+    .sort((a, b) => a.minutesAway - b.minutesAway);
+
+  const filtered = lineFilter ? mapped.filter((d) => d.lineId === lineFilter) : mapped;
+  return { unauthorized: false, departures: filtered.slice(0, 12) };
+}
+
+function setScheduleCacheEntry(cacheKey: string, payload: DeparturesResponse, ttlMs: number) {
   if (scheduleCache.size >= MAX_SCHEDULE_CACHE_ENTRIES) {
     const firstKey = scheduleCache.keys().next().value;
     if (firstKey) scheduleCache.delete(firstKey);
   }
   scheduleCache.set(cacheKey, {
     payload,
-    expiresAt: Date.now() + SCHEDULE_CACHE_TTL_MS,
+    expiresAt: Date.now() + ttlMs,
   });
 }
 
@@ -332,7 +761,7 @@ async function startServer() {
   });
 
   app.get('/api/njtransit/status', (req, res) => {
-    const cfg = getServerEnvNjtConfig();
+    const cfg = getServerEnvConfig();
     const forwardedProto = req.headers['x-forwarded-proto'];
     const proto = typeof forwardedProto === 'string' ? forwardedProto.split(',')[0] : req.protocol;
     const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`;
@@ -341,18 +770,24 @@ async function startServer() {
         ? process.env.APP_URL
         : `${proto}://${host}`;
 
+    const cacheSeconds =
+      cfg.provider === 'transitland'
+        ? Math.round(TRANSITLAND_SCHEDULE_CACHE_TTL_MS / 1000)
+        : Math.round(NJT_SCHEDULE_CACHE_TTL_MS / 1000);
+
     const payload: BackendStatusResponse = {
       configured: cfg.configured,
       mode: cfg.configured ? 'live' : 'demo',
-      environment: cfg.environment,
-      cacheSeconds: Math.round(SCHEDULE_CACHE_TTL_MS / 1000),
+      provider: cfg.provider,
+      environment: cfg.njtEnvironment,
+      cacheSeconds,
       appUrl: detectedUrl,
     };
     res.json(payload);
   });
 
-  // Phone / Even Hub user sign-in: exchanges NJ Transit credentials once for a 23h server-held token.
-  // Password is never persisted to disk, memory, or client storage.
+  // Phone / Even Hub user sign-in: supports either NJ Transit RailData or Transitland v2 API key.
+  // Credentials/keys are held strictly in server memory behind a random Bearer token (never persisted).
   app.post('/api/njtransit/connect', async (req, res) => {
     const ipKey = req.ip || 'unknown';
     if (!checkConnectRateLimit(ipKey)) {
@@ -363,11 +798,63 @@ async function startServer() {
     }
 
     const body = req.body as {
+      provider?: unknown;
       username?: unknown;
       password?: unknown;
       environment?: unknown;
+      apiKey?: unknown;
     };
 
+    const provider: DataProviderId = body.provider === 'transitland' ? 'transitland' : 'njtransit';
+
+    if (provider === 'transitland') {
+      const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
+      if (!apiKey) {
+        res.status(400).json({ error: 'Please enter your Transitland API key.' });
+        return;
+      }
+      if (apiKey.length > 256) {
+        res.status(400).json({ error: 'API key exceeds maximum allowed length.' });
+        return;
+      }
+
+      try {
+        await verifyTransitlandApiKey(apiKey);
+        pruneExpiredSessions();
+        if (userSessions.size >= MAX_USER_SESSIONS) {
+          const oldestKey = userSessions.keys().next().value;
+          if (oldestKey) userSessions.delete(oldestKey);
+        }
+
+        const sessionToken = crypto.randomBytes(32).toString('hex');
+        const expiresAt = Date.now() + TOKEN_CACHE_TTL_MS;
+        const maskedSuffix = apiKey.length >= 4 ? `••••${apiKey.slice(-4)}` : 'Connected';
+        const label = `Transitland (${maskedSuffix})`;
+
+        userSessions.set(sessionToken, {
+          provider: 'transitland',
+          apiKey,
+          label,
+          expiresAt,
+        });
+
+        res.json({
+          sessionToken,
+          provider: 'transitland',
+          label,
+          expiresAt: new Date(expiresAt).toISOString(),
+        });
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Unable to verify your Transitland API key right now.';
+        res.status(401).json({ error: message });
+      }
+      return;
+    }
+
+    // Default: NJ Transit Native RailData login
     const username = typeof body.username === 'string' ? body.username.trim() : '';
     const password = typeof body.password === 'string' ? body.password : '';
     const environment: NjtEnvironment = body.environment === 'test' ? 'test' : 'production';
@@ -395,15 +882,17 @@ async function startServer() {
       const expiresAt = Date.now() + TOKEN_CACHE_TTL_MS;
 
       userSessions.set(sessionToken, {
+        provider: 'njtransit',
         njtToken,
-        username,
+        label: username,
         environment,
         expiresAt,
       });
 
       res.json({
         sessionToken,
-        username,
+        provider: 'njtransit',
+        label: username,
         environment,
         expiresAt: new Date(expiresAt).toISOString(),
       });
@@ -450,12 +939,60 @@ async function startServer() {
       if (!session || Date.now() >= session.expiresAt) {
         userSessions.delete(bearer);
         res.status(401).json({
-          error: 'Your NJ Transit session expired. Please sign in again on your phone.',
+          error: 'Your transit session expired. Please reconnect in Account & Setup.',
           sessionExpired: true,
         });
         return;
       }
 
+      if (session.provider === 'transitland') {
+        const cacheKey = `tl:${rawStation}:${lineFilter ?? 'ALL'}`;
+        const cached = scheduleCache.get(cacheKey);
+        if (cached && Date.now() < cached.expiresAt) {
+          res.json(cached.payload);
+          return;
+        }
+
+        try {
+          const result = await queryTransitlandDepartures(session.apiKey, station, lineFilter);
+          if (result.unauthorized) {
+            userSessions.delete(bearer);
+            res.status(401).json({
+              error: 'Transitland rejected your API key. Please reconnect in Account & Setup.',
+              sessionExpired: true,
+            });
+            return;
+          }
+
+          const payload: DeparturesResponse = {
+            station,
+            source: 'live',
+            provider: 'transitland',
+            updatedAt: new Date().toISOString(),
+            nextRefreshSeconds: Math.round(TRANSITLAND_SCHEDULE_CACHE_TTL_MS / 1000),
+            departures: result.departures,
+          };
+          setScheduleCacheEntry(cacheKey, payload, TRANSITLAND_SCHEDULE_CACHE_TTL_MS);
+          res.json(payload);
+          return;
+        } catch (err) {
+          const message = err instanceof Error ? err.message : 'Unable to reach Transitland API';
+          const fallbackDepartures = generateDemoDepartures(station, lineFilter);
+          const payload: DeparturesResponse = {
+            station,
+            source: 'demo',
+            provider: 'demo',
+            updatedAt: new Date().toISOString(),
+            nextRefreshSeconds: Math.round(TRANSITLAND_SCHEDULE_CACHE_TTL_MS / 1000),
+            departures: fallbackDepartures,
+            notice: `Transitland feed temporarily unavailable (${message}). Showing live-ticking demo departures.`,
+          };
+          res.json(payload);
+          return;
+        }
+      }
+
+      // NJ Transit native user session
       const cacheKey = `user:${session.environment}:${rawStation}:${lineFilter ?? 'ALL'}`;
       const cached = scheduleCache.get(cacheKey);
       if (cached && Date.now() < cached.expiresAt) {
@@ -467,7 +1004,7 @@ async function startServer() {
         const result = await queryNjtScheduleWithToken(
           session.njtToken,
           session.environment,
-          rawStation,
+          station,
           lineFilter,
         );
         if (result.unauthorized) {
@@ -482,11 +1019,12 @@ async function startServer() {
         const payload: DeparturesResponse = {
           station,
           source: 'live',
+          provider: 'njtransit',
           updatedAt: new Date().toISOString(),
-          nextRefreshSeconds: Math.round(SCHEDULE_CACHE_TTL_MS / 1000),
+          nextRefreshSeconds: Math.round(NJT_SCHEDULE_CACHE_TTL_MS / 1000),
           departures: result.departures,
         };
-        setScheduleCacheEntry(cacheKey, payload);
+        setScheduleCacheEntry(cacheKey, payload, NJT_SCHEDULE_CACHE_TTL_MS);
         res.json(payload);
         return;
       } catch (err) {
@@ -495,8 +1033,9 @@ async function startServer() {
         const payload: DeparturesResponse = {
           station,
           source: 'demo',
+          provider: 'demo',
           updatedAt: new Date().toISOString(),
-          nextRefreshSeconds: Math.round(SCHEDULE_CACHE_TTL_MS / 1000),
+          nextRefreshSeconds: Math.round(NJT_SCHEDULE_CACHE_TTL_MS / 1000),
           departures: fallbackDepartures,
           notice: `Live NJ Transit feed temporarily unreachable (${message}). Showing live-ticking demo departures.`,
         };
@@ -505,10 +1044,10 @@ async function startServer() {
       }
     }
 
-    // 2. Optional server-wide env credentials fallback (if self-hosted)
-    const cfg = getServerEnvNjtConfig();
-    if (cfg.configured) {
-      const cacheKey = `env:${cfg.environment}:${rawStation}:${lineFilter ?? 'ALL'}`;
+    // 2. Optional server-wide env credentials fallback
+    const cfg = getServerEnvConfig();
+    if (cfg.configured && cfg.provider === 'njtransit') {
+      const cacheKey = `env:njt:${cfg.njtEnvironment}:${rawStation}:${lineFilter ?? 'ALL'}`;
       const cached = scheduleCache.get(cacheKey);
       if (cached && Date.now() < cached.expiresAt) {
         res.json(cached.payload);
@@ -516,11 +1055,11 @@ async function startServer() {
       }
 
       try {
-        let token = await getServerEnvToken(false);
-        let result = await queryNjtScheduleWithToken(token, cfg.environment, rawStation, lineFilter);
+        let token = await getServerEnvNjtToken(false);
+        let result = await queryNjtScheduleWithToken(token, cfg.njtEnvironment, station, lineFilter);
         if (result.unauthorized) {
-          token = await getServerEnvToken(true);
-          result = await queryNjtScheduleWithToken(token, cfg.environment, rawStation, lineFilter);
+          token = await getServerEnvNjtToken(true);
+          result = await queryNjtScheduleWithToken(token, cfg.njtEnvironment, station, lineFilter);
         }
         if (result.unauthorized) {
           throw new Error('NJ Transit authentication rejected');
@@ -529,11 +1068,12 @@ async function startServer() {
         const payload: DeparturesResponse = {
           station,
           source: 'live',
+          provider: 'njtransit',
           updatedAt: new Date().toISOString(),
-          nextRefreshSeconds: Math.round(SCHEDULE_CACHE_TTL_MS / 1000),
+          nextRefreshSeconds: Math.round(NJT_SCHEDULE_CACHE_TTL_MS / 1000),
           departures: result.departures,
         };
-        setScheduleCacheEntry(cacheKey, payload);
+        setScheduleCacheEntry(cacheKey, payload, NJT_SCHEDULE_CACHE_TTL_MS);
         res.json(payload);
         return;
       } catch (err) {
@@ -542,10 +1082,52 @@ async function startServer() {
         const payload: DeparturesResponse = {
           station,
           source: 'demo',
+          provider: 'demo',
           updatedAt: new Date().toISOString(),
-          nextRefreshSeconds: Math.round(SCHEDULE_CACHE_TTL_MS / 1000),
+          nextRefreshSeconds: Math.round(NJT_SCHEDULE_CACHE_TTL_MS / 1000),
           departures: fallbackDepartures,
           notice: `Live NJ Transit feed unavailable (${message}). Showing live-ticking simulated departures.`,
+        };
+        res.json(payload);
+        return;
+      }
+    }
+
+    if (cfg.configured && cfg.provider === 'transitland') {
+      const cacheKey = `env:tl:${rawStation}:${lineFilter ?? 'ALL'}`;
+      const cached = scheduleCache.get(cacheKey);
+      if (cached && Date.now() < cached.expiresAt) {
+        res.json(cached.payload);
+        return;
+      }
+
+      try {
+        const result = await queryTransitlandDepartures(cfg.transitlandApiKey, station, lineFilter);
+        if (result.unauthorized) {
+          throw new Error('Transitland API key rejected');
+        }
+        const payload: DeparturesResponse = {
+          station,
+          source: 'live',
+          provider: 'transitland',
+          updatedAt: new Date().toISOString(),
+          nextRefreshSeconds: Math.round(TRANSITLAND_SCHEDULE_CACHE_TTL_MS / 1000),
+          departures: result.departures,
+        };
+        setScheduleCacheEntry(cacheKey, payload, TRANSITLAND_SCHEDULE_CACHE_TTL_MS);
+        res.json(payload);
+        return;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Unable to reach Transitland API';
+        const fallbackDepartures = generateDemoDepartures(station, lineFilter);
+        const payload: DeparturesResponse = {
+          station,
+          source: 'demo',
+          provider: 'demo',
+          updatedAt: new Date().toISOString(),
+          nextRefreshSeconds: Math.round(TRANSITLAND_SCHEDULE_CACHE_TTL_MS / 1000),
+          departures: fallbackDepartures,
+          notice: `Transitland feed unavailable (${message}). Showing live-ticking simulated departures.`,
         };
         res.json(payload);
         return;
@@ -557,8 +1139,9 @@ async function startServer() {
     const payload: DeparturesResponse = {
       station,
       source: 'demo',
+      provider: 'demo',
       updatedAt: new Date().toISOString(),
-      nextRefreshSeconds: Math.round(SCHEDULE_CACHE_TTL_MS / 1000),
+      nextRefreshSeconds: Math.round(NJT_SCHEDULE_CACHE_TTL_MS / 1000),
       departures: demoDepartures,
     };
     res.json(payload);

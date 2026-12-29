@@ -1,6 +1,7 @@
 import { AlertTriangle, ArrowRight, Star } from 'lucide-react';
 import { NJT_LINES } from '../data/njtStations.ts';
 import type {
+  DataProviderId,
   DepartureStatus,
   NjtStation,
   RailLineId,
@@ -11,6 +12,7 @@ interface DepartureBoardProps {
   station: NjtStation;
   departures: TrainDeparture[];
   source: 'live' | 'demo';
+  provider: DataProviderId | 'demo';
   updatedAt: string | null;
   notice?: string;
   loading: boolean;
@@ -44,6 +46,7 @@ export function DepartureBoard({
   station,
   departures,
   source,
+  provider,
   updatedAt,
   notice,
   loading,
@@ -94,8 +97,12 @@ export function DepartureBoard({
           <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
             Station Code {station.code} · {station.lines.length}{' '}
             {station.lines.length === 1 ? 'Line' : 'Lines'} ·{' '}
-            {source === 'live' ? 'NJ Transit RailData Live' : 'Demo Schedule Mode'} ·
-            Updated {formattedUpdated}
+            {source === 'demo'
+              ? 'Demo Schedule Mode'
+              : provider === 'transitland'
+                ? 'Transitland v2 Live'
+                : 'NJ Transit RailData Live'}{' '}
+            · Updated {formattedUpdated}
           </p>
         </div>
 
@@ -160,14 +167,14 @@ export function DepartureBoard({
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5 bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
           <span>
             {notice ??
-              'Running in live-ticking Demo Schedule Mode. Sign in with your NJ Transit Developer Portal account on your phone for live track assignments.'}
+              'Running in live-ticking Demo Schedule Mode. Connect a free Transitland API key or NJ Transit RailData login on your phone for live trains.'}
           </span>
           <button
             type="button"
             onClick={onOpenSetupGuide}
             className="inline-flex items-center gap-1 font-semibold text-slate-900 hover:text-slate-700 whitespace-nowrap shrink-0"
           >
-            Sign in with NJ Transit
+            Connect Live Feed
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>

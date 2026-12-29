@@ -51,9 +51,12 @@ export interface TrainDeparture {
   stopsPreview: string[];
 }
 
+export type DataProviderId = 'njtransit' | 'transitland';
+
 export interface DeparturesResponse {
   station: NjtStation;
   source: 'live' | 'demo';
+  provider: DataProviderId | 'demo';
   updatedAt: string;
   nextRefreshSeconds: number;
   departures: TrainDeparture[];
@@ -64,14 +67,16 @@ export type NjtEnvironment = 'production' | 'test';
 
 export interface NjtSessionInfo {
   sessionToken: string;
-  username: string;
-  environment: NjtEnvironment;
+  provider: DataProviderId;
+  label: string;
+  environment?: NjtEnvironment;
   expiresAt: string;
 }
 
 export interface BackendStatusResponse {
   configured: boolean;
   mode: 'live' | 'demo';
+  provider: DataProviderId | 'demo';
   environment: NjtEnvironment;
   cacheSeconds: number;
   appUrl: string;
