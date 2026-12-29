@@ -15,7 +15,7 @@ NJT Sight brings a clean, glanceable NJ Transit rail departure board—destinati
 - **Finds your closest station automatically:** Uses your phone's GPS on-device (your coordinates never leave your phone) to match you to the nearest of all **158 NJ Transit rail stations** across all **9 rail lines**. Pick another station manually anytime and NJT Sight respects your choice.
 - **Hands-free station switching:** Star your regular stops (NY Penn, Newark Penn, Secaucus, Hoboken, Rahway, Woodbridge, Metropark, or any other stop) and swipe through them without pulling out your phone.
 - **Clean, framed glasses display:** Separates Destination, Track, Countdown, and Status into framed boxes so text stays crisp and aligned on the G2's monochrome green lenses.
-- **One-time phone setup:** Works out of the box in Demo Mode, or paste your free Transitland API key once inside the Even app—it stays saved privately on your phone and reconnects automatically until you tap **Disconnect**.
+- **Stay signed in for up to 30 days:** Works right away in Demo Mode, connects to a $0/month Cloudflare Worker proxy for live NJ Transit trains and track numbers (with opt-in **30-day Stay Signed In** that silently renews NJ Transit's daily token), or saves a free Transitland key privately inside the Even app until you tap **Disconnect**.
 
 ---
 
@@ -24,7 +24,7 @@ NJT Sight brings a clean, glanceable NJ Transit rail departure board—destinati
 1. **Download `njt-sight.ehpk`** from the [Releases page](https://github.com/choudhary314/NJT-Sight/releases/latest).
 2. **Install it in the Even App** (`2.2.10+`) and open **NJT Sight** with your G2 glasses connected.
 3. **Allow location (optional)** so NJT Sight opens straight to your nearest station.
-4. **Connect your schedule feed (optional):** Open the **Account & Setup** tab and paste a free [Transitland](https://www.transit.land/) API key once.
+4. **Connect live trains (optional):** Open **Account & Setup** to sign in with your own free [NJ Transit Developer Portal](https://developer.njtransit.com/) account (check **Stay signed in for 30 days** so you only log in once a month) via a free Cloudflare Worker proxy, or paste a free [Transitland](https://www.transit.land/) API key for zero-server scheduled timetables.
 
 ### Data Feed Options
 
@@ -101,9 +101,9 @@ Even G2 firmware renders `TextContainerProperty` boxes in a proportional font at
 ```mermaid
 flowchart LR
   subgraph Phone["Even App WebView (Phone / .ehpk)"]
-    UI["React Companion UI\n1:1 HUD Preview & Directory"]
+    UI["React Companion UI\n1:1 Preview & Directory"]
     GPS["Location Service\nHaversine over 158 NJT Stations"]
-    Store["Even App Private Storage\nSaved Transitland Key"]
+    Store["Even App Private Storage\nEncrypted Session / Key & Proxy URL"]
     HUD["HUD Frame Builder\n7 Framed LVGL Containers"]
     Bridge["EvenHubBridgeClient\n@evenrealities/even_hub_sdk"]
     Transit["Client Transit Service\nStandalone or Proxy"]
@@ -130,11 +130,11 @@ flowchart LR
   Bridge -->|"Gesture Actions"| UI
   Transit --> Demo
   Transit -->|"Direct HTTPS"| TL
-  Transit -.->|"CORS-Safe HTTPS"| Proxy
-  Proxy -.->|"Encrypted Secrets"| NJT
+  Transit -.->|"CORS-Safe HTTPS + Bearer"| Proxy
+  Proxy -.->|"AES-GCM Token or Secrets"| NJT
 ```
 
-### Startup, GPS & Gesture Sequence
+### Startup, GPS, Session Refresh & Gesture Sequence
 
 ```mermaid
 sequenceDiagram
@@ -143,21 +143,29 @@ sequenceDiagram
   participant App as NJT Sight WebView
   participant SDK as Even Hub SDK
   participant G2 as Even G2 Glasses
-  participant API as Transit Feed
+  participant Worker as Cloudflare Worker Proxy
+  participant NJT as NJ Transit RailData
 
   User->>App: Open NJT Sight in Even App
   App->>SDK: waitForEvenAppBridge()
-  par Restore Key
-    App->>SDK: getLocalStorage("njtsight_transitland_apikey")
-    SDK-->>App: Saved Transitland key
+  par Restore Saved Session
+    App->>SDK: getLocalStorage("njtsight_njt_session" / proxy URL)
+    SDK-->>App: Sealed AES-GCM token (24h or 30d)
   and Nearest Station
     App->>SDK: getAppLocation(Medium)
     SDK-->>App: Phone GPS (lat, lng)
     App->>App: Haversine match -> closest NJT station
   end
 
-  App->>API: Fetch upcoming departures
-  API-->>App: Next trains (destination, track, ETA, status)
+  App->>Worker: GET /api/njtransit/departures (Bearer token)
+  alt Daily 24h NJT token expired (30-day opt-in active)
+    Worker->>NJT: POST /getToken (silent re-auth)
+    NJT-->>Worker: Fresh 24h UserToken
+    Worker->>Worker: Re-seal AES-GCM token (preserves 30d cap)
+  end
+  Worker->>NJT: POST /getTrainSchedule19Rec (25s cache)
+  NJT-->>Worker: Live departures, delays & track numbers
+  Worker-->>App: Departures JSON (+ X-Refreshed-Session-Token if renewed)
   App->>SDK: createStartUpPageContainer(7 framed boxes)
   SDK->>G2: Render 576x288 HUD
 
@@ -169,7 +177,7 @@ sequenceDiagram
   User->>G2: Swipe rear temple TouchBar or R1 Ring
   G2-->>SDK: onEvenHubEvent(SCROLL_BOTTOM_EVENT)
   SDK-->>App: Switch favorite (locks manual override)
-  App->>API: Fetch departures for next favorite
+  App->>Worker: Fetch departures for next favorite
   App->>SDK: textContainerUpgrade(updated columns)
 ```
 
@@ -177,29 +185,37 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-  Start["Load Station Departures"] --> Mode{"Runtime Mode?"}
-  Mode -->|"Standalone .ehpk (Phone)"| Key{"Transitland Key\nConnected?"}
+  Start["Load Station Departures"] --> Mode{"Proxy Configured?"}
+  Mode -->|"No (Standalone .ehpk)"| Key{"Transitland Key\nConnected?"}
   Key -->|"Yes"| TL["Transitland v2 REST API\nf-dr5-nj~transit~rail\nPublished NJT GTFS Schedules"]
   Key -->|"No"| Demo["Local NJT Demo Engine\nSimulated Schedules"]
 
-  Mode -->|"Cloudflare Worker Proxy\n(worker/)"| Creds{"Secrets or Session?"}
-  Creds -->|"NJ Transit RailData"| NJT["NJ Transit DepartureVision\nLive Delays, Boarding & Tracks"]
+  Mode -->|"Yes (Cloudflare Worker\nworker/)"| Creds{"Worker Mode?"}
+  Creds -->|"Public Multi-User\n(SESSION_SECRET + User Login)"| NJT["NJ Transit DepartureVision\nLive Delays, Boarding & Tracks\n(24h or 30d Auto-Refresh Token)"]
+  Creds -->|"Private Single-User\n(NJT_USERNAME / NJT_PASSWORD)"| NJT
   Creds -->|"Transitland Key"| TL
   Creds -->|"None"| Demo
 ```
 
 ### Free Live NJ Transit Proxy on Cloudflare Workers ($0/month)
 
-See [`worker/README.md`](./worker/README.md) for the full guide, or deploy in 3 commands:
+See [`worker/README.md`](./worker/README.md) for the full guide. You can deploy in two modes on Cloudflare's free tier (100,000 requests/day, zero cold starts):
 
-```bash
-npx wrangler login
-npx wrangler deploy -c worker/wrangler.toml
-npx wrangler secret put NJT_USERNAME -c worker/wrangler.toml
-npx wrangler secret put NJT_PASSWORD -c worker/wrangler.toml
-```
+- **Public Multi-User Mode (zero hardcoded NJT credentials—safe to share with everyone):**
+  ```bash
+  npx wrangler login
+  npx wrangler deploy -c worker/wrangler.toml
+  npx wrangler secret put SESSION_SECRET -c worker/wrangler.toml
+  ```
+  Each commuter signs in with their own free NJ Transit login on their phone. Sessions are sealed with `AES-256-GCM` on the Worker (never stored in any server database), saved privately inside the Even app on phone (never browser `localStorage`), and support an opt-in **Stay signed in for 30 days** checkbox that silently renews NJ Transit's 24-hour token.
 
-Then either paste your `https://njt-sight-proxy.<subdomain>.workers.dev` URL inside the phone app (**Account & Setup**) or add it as a GitHub Actions Repository Variable named `VITE_API_BASE_URL` so your `.ehpk` releases automatically pre-connect and whitelist your Worker.
+- **Personal Zero-Login Mode (private Worker just for yourself):**
+  ```bash
+  npx wrangler secret put NJT_USERNAME -c worker/wrangler.toml
+  npx wrangler secret put NJT_PASSWORD -c worker/wrangler.toml
+  ```
+
+After deploying, either paste your `https://njt-sight-proxy.<subdomain>.workers.dev` URL inside the phone app (**Account & Setup → Cloudflare Worker Proxy URL**) or set it as a GitHub Actions Repository Variable named `VITE_API_BASE_URL` so your `.ehpk` releases automatically bake in the URL and whitelist its origin in `app.json`.
 
 ### Local Development & Manual Packing
 

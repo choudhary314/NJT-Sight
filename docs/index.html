@@ -1033,8 +1033,8 @@
               <div class="metric-label">Opens to your closest station, yields to manual picks</div>
             </div>
             <div class="metric-cell">
-              <div class="metric-val">1-Time Key</div>
-              <div class="metric-label">Saved privately on your phone inside the Even app</div>
+              <div class="metric-val">30-Day Login</div>
+              <div class="metric-label">Encrypted phone session with silent daily NJT refresh</div>
             </div>
           </div>
         </div>
@@ -1077,11 +1077,12 @@
 
             <article class="bento-card span-5">
               <div class="card-num">03</div>
-              <h3 class="card-title">Enter your Transitland key once</h3>
+              <h3 class="card-title">Live tracks &amp; 30-day stay signed in</h3>
               <p class="card-body">
-                Try Demo Mode right away with zero setup, or paste a free Transitland key once on
-                your phone. It stays saved privately inside the Even app and reconnects
-                automatically every time you open NJT Sight.
+                Try Demo Mode immediately, connect a free NJ Transit login via a $0/month
+                Cloudflare Worker proxy for real-time delays and NY Penn track numbers (with
+                opt-in 30-day Stay Signed In inside the Even app), or save a free Transitland key
+                for zero-server scheduled times.
               </p>
             </article>
 
@@ -1279,10 +1280,11 @@
             </div>
             <div class="step-card">
               <div class="card-num">Step 3</div>
-              <h3>Connect a transit feed</h3>
+              <h3>Connect live trains</h3>
               <p>
-                Test immediately in Demo Mode, or paste a free Transitland API key once under
-                <strong>Account &amp; Setup</strong> for published NJ Transit schedules.
+                Test immediately in Demo Mode, sign in with your free NJ Transit account (with
+                optional <strong>30-day Stay Signed In</strong>) through a $0 Cloudflare Worker
+                proxy, or paste a free Transitland key under <strong>Account &amp; Setup</strong>.
               </p>
             </div>
           </div>
@@ -1292,37 +1294,39 @@
               <thead>
                 <tr>
                   <th>Feed Option</th>
-                  <th>Setup Effort</th>
+                  <th>Cost &amp; Setup</th>
                   <th>What You Get</th>
-                  <th>Best For</th>
+                  <th>Session Persistence</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
                   <td><strong>Demo Mode</strong></td>
-                  <td>None — ready out of the box</td>
+                  <td>$0 — ready out of the box</td>
                   <td>Simulated departures, tracks, and statuses</td>
-                  <td>Trying the glasses layout right away</td>
+                  <td>Always on (no login)</td>
                 </tr>
                 <tr>
                   <td><strong>Transitland Free Key</strong></td>
-                  <td>Paste free key once on your phone</td>
+                  <td>$0 — paste key once on your phone</td>
                   <td>Official published NJ Transit rail schedules (no live delays or tracks)*</td>
-                  <td>Zero-server daily phone use</td>
+                  <td>Saved privately in Even app until Disconnect</td>
                 </tr>
                 <tr>
-                  <td><strong>NJ Transit RailData</strong></td>
-                  <td>Free NJT developer account + small hosted proxy</td>
-                  <td>True real-time delays, boarding alerts, and live track numbers</td>
-                  <td>Full DepartureVision live tracking</td>
+                  <td><strong>NJ Transit RailData + Cloudflare Worker</strong></td>
+                  <td><strong>$0/mo</strong> free tier (100k req/day, zero cold starts)</td>
+                  <td><strong>True real-time delays, boarding alerts, and live NY Penn / Hoboken track numbers</strong></td>
+                  <td>24-hour or opt-in <strong>30-day auto-refreshing</strong> encrypted phone session (or zero-login Worker secrets)</td>
                 </tr>
               </tbody>
             </table>
           </div>
           <p style="font-size: 12.5px; color: var(--ink-muted); margin: 12px 2px 0">
             *NJ Transit restricts live rail delays and track assignments to its own free developer
-            portal at <code>developer.njtransit.com</code>, so public aggregators like Transitland
-            carry NJ Transit's published rail timetable only.
+            portal at <code>developer.njtransit.com</code> and blocks direct browser/WebView CORS
+            requests. Deploying the included <code>worker/</code> proxy on Cloudflare Workers
+            supports both <strong>public multi-user mode</strong> (zero hardcoded NJT credentials;
+            each commuter signs in with their own account) and <strong>private personal mode</strong>.
           </p>
         </div>
       </section>
@@ -1457,7 +1461,7 @@
             <div class="mermaid-card">
               <div class="mermaid-head">
                 <h3>System Architecture</h3>
-                <p>Even App WebView ↔ Even Hub SDK ↔ Even G2 Glasses &amp; Transit Feeds</p>
+                <p>Even App WebView ↔ Even Hub SDK ↔ Even G2 Glasses &amp; Cloudflare Worker Proxy</p>
               </div>
               <div class="mermaid-body">
                 <pre class="mermaid">
@@ -1465,7 +1469,7 @@ flowchart LR
   subgraph Phone["Even App WebView (Phone / .ehpk)"]
     UI["React Companion UI\n1:1 Preview & Station Directory"]
     GPS["Location Service\nHaversine over 158 NJT Stations"]
-    Store["Even App Private Storage\nSaved Transitland Key"]
+    Store["Even App Private Storage\nEncrypted Session / Key & Proxy URL"]
     HUD["HUD Frame Builder\n7 Framed LVGL Containers"]
     Bridge["EvenHubBridgeClient\n@evenrealities/even_hub_sdk"]
     Transit["Client Transit Service\nStandalone or Proxy"]
@@ -1479,7 +1483,7 @@ flowchart LR
   subgraph Feeds["Data Sources"]
     Demo["Local Demo Engine"]
     TL["Transitland v2 REST\nPublished NJT GTFS"]
-    Proxy["Optional Express Proxy\nserver.ts"]
+    Proxy["Cloudflare Worker Proxy\nworker/ ($0/mo Free Tier)"]
     NJT["NJ Transit RailData\nLive Delays & Tracks"]
   end
 
@@ -1492,16 +1496,16 @@ flowchart LR
   Bridge -->|"Gesture Actions"| UI
   Transit --> Demo
   Transit -->|"Direct HTTPS"| TL
-  Transit -.->|"Optional Proxy"| Proxy
-  Proxy -.->|"In-Memory Session"| NJT
+  Transit -.->|"CORS-Safe HTTPS + Bearer"| Proxy
+  Proxy -.->|"AES-GCM Token or Secrets"| NJT
                 </pre>
               </div>
             </div>
 
             <div class="mermaid-card">
               <div class="mermaid-head">
-                <h3>Launch, Nearest-Station GPS &amp; Gesture Sequence</h3>
-                <p>How NJT Sight initializes, updates flicker-free, and responds to temple swipes</p>
+                <h3>Launch, GPS, 30-Day Silent Refresh &amp; Gesture Sequence</h3>
+                <p>How NJT Sight restores encrypted sessions, renews daily NJT tokens, and updates flicker-free</p>
               </div>
               <div class="mermaid-body">
                 <pre class="mermaid">
@@ -1511,21 +1515,29 @@ sequenceDiagram
   participant App as NJT Sight WebView
   participant SDK as Even Hub SDK
   participant G2 as Even G2 Glasses
-  participant API as Transit Feed
+  participant Worker as Cloudflare Worker
+  participant NJT as NJ Transit RailData
 
   User->>App: Open NJT Sight in Even App
   App->>SDK: waitForEvenAppBridge()
-  par Restore Key
-    App->>SDK: getLocalStorage("njtsight_transitland_apikey")
-    SDK-->>App: Saved Transitland key
+  par Restore Session
+    App->>SDK: getLocalStorage("njtsight_njt_session" / proxy URL)
+    SDK-->>App: Sealed AES-GCM token (24h or 30d)
   and Nearest Station
     App->>SDK: getAppLocation(Medium)
     SDK-->>App: Phone GPS (lat, lng)
     App->>App: Haversine match -> closest NJT station
   end
 
-  App->>API: Fetch upcoming departures
-  API-->>App: Next trains (destination, track, ETA, status)
+  App->>Worker: GET /api/njtransit/departures (Bearer token)
+  alt Daily 24h NJT token expired (30d opt-in active)
+    Worker->>NJT: POST /getToken (silent re-auth)
+    NJT-->>Worker: Fresh 24h UserToken
+    Worker->>Worker: Re-seal AES-GCM token (keeps 30d cap)
+  end
+  Worker->>NJT: POST /getTrainSchedule19Rec (25s cache)
+  NJT-->>Worker: Live departures, delays & track numbers
+  Worker-->>App: Departures JSON (+ X-Refreshed-Session-Token)
   App->>SDK: createStartUpPageContainer(7 framed boxes)
   SDK->>G2: Render 576x288 HUD
 
@@ -1537,7 +1549,7 @@ sequenceDiagram
   User->>G2: Swipe rear temple TouchBar or R1 Ring
   G2-->>SDK: onEvenHubEvent(SCROLL_BOTTOM_EVENT)
   SDK-->>App: Switch favorite (locks manual override)
-  App->>API: Fetch departures for next favorite
+  App->>Worker: Fetch departures for next favorite
   App->>SDK: textContainerUpgrade(updated columns)
                 </pre>
               </div>
@@ -1546,18 +1558,19 @@ sequenceDiagram
             <div class="mermaid-card">
               <div class="mermaid-head">
                 <h3>Data Provider Routing</h3>
-                <p>Zero-server phone mode vs. hosted Express proxy</p>
+                <p>Standalone phone mode vs. $0/month Cloudflare Worker (Public Multi-User or Private)</p>
               </div>
               <div class="mermaid-body">
                 <pre class="mermaid">
 flowchart TD
-  Start["Load Station Departures"] --> Mode{"Runtime Mode?"}
-  Mode -->|"Standalone .ehpk (Phone)"| Key{"Transitland Key\nConnected?"}
+  Start["Load Station Departures"] --> Mode{"Proxy Configured?"}
+  Mode -->|"No (Standalone .ehpk)"| Key{"Transitland Key\nConnected?"}
   Key -->|"Yes"| TL["Transitland v2 REST API\nf-dr5-nj~transit~rail\nPublished NJT GTFS Schedules"]
   Key -->|"No"| Demo["Local NJT Demo Engine\nSimulated Schedules"]
 
-  Mode -->|"Hosted Express Proxy\n(server.ts)"| Creds{"Active Session?"}
-  Creds -->|"NJ Transit RailData"| NJT["NJ Transit DepartureVision\nLive Delays, Boarding & Tracks"]
+  Mode -->|"Yes (Cloudflare Worker\nworker/)"| Creds{"Worker Mode?"}
+  Creds -->|"Public Multi-User\n(SESSION_SECRET + User Login)"| NJT["NJ Transit DepartureVision\nLive Delays, Boarding & Tracks\n(24h or 30d Auto-Refresh)"]
+  Creds -->|"Private Single-User\n(NJT_USERNAME / NJT_PASSWORD)"| NJT
   Creds -->|"Transitland Key"| TL
   Creds -->|"None"| Demo
                 </pre>
@@ -1565,31 +1578,38 @@ flowchart TD
             </div>
           </div>
 
-          <!-- Build From Source Commands -->
+          <!-- Deploy Cloudflare Worker & Build From Source Commands -->
           <div class="bento-grid">
             <div class="span-7">
               <div class="code-card">
                 <div class="code-head">
-                  <span class="mono">Build &amp; Pack Locally (.ehpk)</span>
-                  <button type="button" class="copy-btn" data-copy="pack-cmd">Copy</button>
+                  <span class="mono">Deploy Free Cloudflare Worker Proxy ($0/mo)</span>
+                  <button type="button" class="copy-btn" data-copy="worker-cmd">Copy</button>
                 </div>
-                <pre id="pack-cmd"><code>git clone https://github.com/choudhary314/NJT-Sight.git
-cd NJT-Sight
-npm install
-npm run build
-evenhub pack app.json dist -o njt-sight.ehpk</code></pre>
+                <pre id="worker-cmd"><code>npx wrangler login
+npx wrangler deploy -c worker/wrangler.toml
+
+# Public multi-user mode (each commuter uses their own NJT login):
+npx wrangler secret put SESSION_SECRET -c worker/wrangler.toml
+
+# OR personal zero-login mode (private Worker just for yourself):
+npx wrangler secret put NJT_USERNAME -c worker/wrangler.toml
+npx wrangler secret put NJT_PASSWORD -c worker/wrangler.toml</code></pre>
               </div>
             </div>
 
             <div class="span-5">
               <div class="code-card" style="height: 100%">
                 <div class="code-head">
-                  <span class="mono">Run Browser Simulator</span>
-                  <button type="button" class="copy-btn" data-copy="dev-cmd">Copy</button>
+                  <span class="mono">Build &amp; Pack Locally (.ehpk)</span>
+                  <button type="button" class="copy-btn" data-copy="pack-cmd">Copy</button>
                 </div>
-                <pre id="dev-cmd"><code>npm install
-npm run dev
-# Open http://localhost:3000</code></pre>
+                <pre id="pack-cmd"><code>npm install
+npm run dev    # Browser preview at :3000
+npm run build
+evenhub pack app.json dist -o njt-sight.ehpk
+# Or set VITE_API_BASE_URL in GitHub Actions
+# Variables for automated .ehpk releases</code></pre>
               </div>
             </div>
           </div>
