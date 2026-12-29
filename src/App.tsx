@@ -11,6 +11,7 @@ import {
 } from './data/njtStationCoords.ts';
 import { STATION_BY_CODE } from './data/njtStations.ts';
 import {
+  hydrateSavedProxyUrl,
   loadStationDepartures,
   probeRuntimeStatus,
   restoreSavedEvenTransitSession,
@@ -78,16 +79,25 @@ export default function App() {
     return () => window.clearInterval(id);
   }, []);
 
-  // Probe whether an Express backend proxy is reachable or if running standalone inside .ehpk
+  const refreshBackendStatus = useCallback(async () => {
+    await hydrateSavedProxyUrl();
+    const status = await probeRuntimeStatus();
+    setBackendStatus(status);
+    return status;
+  }, []);
+
+  // Probe whether a Cloudflare Worker / Express proxy is reachable or if running standalone inside .ehpk
   useEffect(() => {
     let cancelled = false;
-    probeRuntimeStatus().then((status) => {
-      if (!cancelled) setBackendStatus(status);
-    });
+    void hydrateSavedProxyUrl().then(() =>
+      probeRuntimeStatus().then((status) => {
+        if (!cancelled) setBackendStatus(status);
+      }),
+    );
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [bridgeState.isEvenWebView]);
 
   // Auto-restore Transitland API key saved in Even App's private per-app storage
   useEffect(() => {
@@ -99,9 +109,11 @@ export default function App() {
     void restoreSavedEvenTransitSession(backendStatus.backendAvailable).then((restored) => {
       if (cancelled || !restored) return;
       setNjtSession(restored);
-      setPrefs((prev) =>
-        prev.refreshSeconds < 60 ? { ...prev, refreshSeconds: 60 } : prev,
-      );
+      if (restored.provider === 'transitland') {
+        setPrefs((prev) =>
+          prev.refreshSeconds < 60 ? { ...prev, refreshSeconds: 60 } : prev,
+        );
+      }
     });
     return () => {
       cancelled = true;
@@ -633,6 +645,7 @@ export default function App() {
               backendStatus={backendStatus}
               activeStationCode={activeStation.code}
               session={njtSession}
+              onRefreshProxyStatus={refreshBackendStatus}
               onConnected={(nextSession) => {
                 setNjtSession(nextSession);
                 if (nextSession.provider === 'transitland') {

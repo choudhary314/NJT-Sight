@@ -28,13 +28,13 @@ NJT Sight brings a clean, glanceable NJ Transit rail departure board—destinati
 
 ### Data Feed Options
 
-| Feed Option | Works Standalone on Phone | What You See |
+| Feed Option | Hosting Cost | What You See |
 | :--- | :---: | :--- |
-| **Demo Mode** | Yes (zero setup) | Realistic simulated departures, tracks, and statuses for testing |
-| **Transitland Free Key** | Yes (saved privately on phone) | Official published NJ Transit rail schedules* |
-| **NJ Transit RailData** | Via optional hosted proxy (`server.ts`) | True real-time DepartureVision delays, boarding alerts, and live track numbers |
+| **Demo Mode** | $0 (on-device) | Realistic simulated departures, tracks, and statuses for testing |
+| **Transitland Free Key** | $0 (on-device) | Official published NJ Transit rail schedules* |
+| **NJ Transit RailData via Cloudflare Worker** | **$0/mo** (Free Tier) | **True real-time DepartureVision delays, boarding alerts, and live NY Penn / Hoboken track numbers** |
 
-*\*NJ Transit gates its live rail delays and track assignments behind free registered developer credentials at [developer.njtransit.com](https://developer.njtransit.com), so open aggregators like Transitland carry NJ Transit's published rail timetable only.*
+*\*NJ Transit gates its live rail delays and track assignments behind free registered developer credentials at [developer.njtransit.com](https://developer.njtransit.com) and blocks direct browser/WebView requests via CORS. Deploying the included [`worker/`](./worker/README.md) proxy on Cloudflare Workers ($0/month free tier, 100k req/day, zero cold starts) unlocks live NJ Transit data on your glasses.*
 
 ---
 
@@ -117,7 +117,7 @@ flowchart LR
   subgraph Providers["Transit Data Sources"]
     Demo["Local Demo Engine"]
     TL["Transitland v2 REST API\nPublished NJT GTFS"]
-    Proxy["Optional Express Proxy\nserver.ts"]
+    Proxy["Cloudflare Worker Proxy\nworker/ ($0/mo Free Tier)"]
     NJT["NJ Transit RailData API\nLive Delays & Tracks"]
   end
 
@@ -130,8 +130,8 @@ flowchart LR
   Bridge -->|"Gesture Actions"| UI
   Transit --> Demo
   Transit -->|"Direct HTTPS"| TL
-  Transit -.->|"Optional Proxy"| Proxy
-  Proxy -.->|"In-Memory Session"| NJT
+  Transit -.->|"CORS-Safe HTTPS"| Proxy
+  Proxy -.->|"Encrypted Secrets"| NJT
 ```
 
 ### Startup, GPS & Gesture Sequence
@@ -182,11 +182,24 @@ flowchart TD
   Key -->|"Yes"| TL["Transitland v2 REST API\nf-dr5-nj~transit~rail\nPublished NJT GTFS Schedules"]
   Key -->|"No"| Demo["Local NJT Demo Engine\nSimulated Schedules"]
 
-  Mode -->|"Hosted Express Proxy\n(server.ts)"| Creds{"Active Session?"}
+  Mode -->|"Cloudflare Worker Proxy\n(worker/)"| Creds{"Secrets or Session?"}
   Creds -->|"NJ Transit RailData"| NJT["NJ Transit DepartureVision\nLive Delays, Boarding & Tracks"]
   Creds -->|"Transitland Key"| TL
   Creds -->|"None"| Demo
 ```
+
+### Free Live NJ Transit Proxy on Cloudflare Workers ($0/month)
+
+See [`worker/README.md`](./worker/README.md) for the full guide, or deploy in 3 commands:
+
+```bash
+npx wrangler login
+npx wrangler deploy -c worker/wrangler.toml
+npx wrangler secret put NJT_USERNAME -c worker/wrangler.toml
+npx wrangler secret put NJT_PASSWORD -c worker/wrangler.toml
+```
+
+Then either paste your `https://njt-sight-proxy.<subdomain>.workers.dev` URL inside the phone app (**Account & Setup**) or add it as a GitHub Actions Repository Variable named `VITE_API_BASE_URL` so your `.ehpk` releases automatically pre-connect and whitelist your Worker.
 
 ### Local Development & Manual Packing
 
@@ -199,5 +212,6 @@ evenhub pack app.json dist -o njt-sight.ehpk
 
 ### Automated Builds & GitHub Pages
 
-- **Automated Releases (`.github/workflows/release-evenhub.yml`):** Every push to `main` builds and uploads `njt-sight.ehpk` as an Actions artifact. Bumping `version` in `app.json` (or pushing a `v*` tag / clicking **Run workflow**) automatically publishes a GitHub Release with `njt-sight-v<version>.ehpk`, `njt-sight.ehpk`, and `SHA256SUMS.txt`.
+- **Automated Releases (`.github/workflows/release-evenhub.yml`):** Every push to `main` builds and uploads `njt-sight.ehpk` as an Actions artifact. If `VITE_API_BASE_URL` is set in GitHub Actions Variables, it automatically bakes the proxy URL into the bundle and whitelists its origin in `app.json`. Bumping `version` in `app.json` (or pushing a `v*` tag / clicking **Run workflow**) publishes a GitHub Release with `njt-sight-v<version>.ehpk`, `njt-sight.ehpk`, and `SHA256SUMS.txt`.
+- **Cloudflare Worker Auto-Deploy (`.github/workflows/deploy-worker.yml`):** Optionally add `CLOUDFLARE_API_TOKEN` to GitHub Secrets to redeploy `worker/` automatically on changes.
 - **GitHub Pages (`/docs`):** Enable **Settings → Pages → Deploy from a branch → `main` / `/docs`** to host the interactive documentation showcase at `https://choudhary314.github.io/NJT-Sight/`.

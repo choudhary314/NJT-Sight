@@ -19,6 +19,8 @@ const TRANSITLAND_NJT_RAIL_FEED = 'f-dr5-nj~transit~rail';
 const TRANSITLAND_CACHE_TTL_MS = 45_000;
 const TRANSITLAND_STOP_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const EVEN_STORAGE_TRANSITLAND_KEY = 'njtsight_transitland_apikey';
+const EVEN_STORAGE_NJT_SESSION_KEY = 'njtsight_njt_session';
+const PROXY_URL_STORAGE_KEY = 'njtsight_proxy_url';
 
 const TRANSITLAND_SEARCH_HINTS: Record<string, string> = {
   NY: 'New York Penn',
@@ -33,15 +35,99 @@ const TRANSITLAND_SEARCH_HINTS: Record<string, string> = {
   PJ: 'Princeton Junction',
 };
 
-// Optional hosted Express proxy URL for .ehpk builds that want NJ Transit native RailData
-const CONFIGURED_API_BASE = (
-  (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? ''
-)
-  .trim()
-  .replace(/\/$/, '');
+export function normalizeProxyUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('Enter a valid URL starting with https:// (for example, https://njt-sight-proxy.yourname.workers.dev).');
+  }
+  const isLoopback = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLoopback)) {
+    throw new Error('Proxy URL must use https:// (or http://localhost for local testing).');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Do not include credentials in the proxy URL.');
+  }
+  const cleanPath = parsed.pathname.replace(/\/+$/, '');
+  return `${parsed.origin}${cleanPath}`;
+}
+
+// Optional build-time hosted proxy URL (e.g. Cloudflare Worker via VITE_API_BASE_URL)
+const BUILD_TIME_API_BASE = (() => {
+  const raw = ((import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '').trim();
+  if (!raw) return '';
+  try {
+    return normalizeProxyUrl(raw);
+  } catch {
+    return '';
+  }
+})();
+
+let runtimeCustomProxyUrl = (() => {
+  if (typeof window === 'undefined') return '';
+  try {
+    const saved = window.localStorage.getItem(PROXY_URL_STORAGE_KEY) ?? '';
+    return saved ? normalizeProxyUrl(saved) : '';
+  } catch {
+    return '';
+  }
+})();
+
+export function getBuildTimeProxyBaseUrl(): string {
+  return BUILD_TIME_API_BASE;
+}
+
+export function getCustomProxyBaseUrl(): string {
+  return runtimeCustomProxyUrl;
+}
+
+export function getActiveProxyBaseUrl(): string {
+  return runtimeCustomProxyUrl || BUILD_TIME_API_BASE;
+}
+
+export async function hydrateSavedProxyUrl(): Promise<string> {
+  if (evenHubBridge.isRunningInEvenHubWebView()) {
+    const saved = (await evenHubBridge.getNativeStorage(PROXY_URL_STORAGE_KEY))?.trim();
+    if (saved) {
+      try {
+        runtimeCustomProxyUrl = normalizeProxyUrl(saved);
+      } catch {
+        // Ignore invalid saved entry
+      }
+    }
+  }
+  return getActiveProxyBaseUrl();
+}
+
+export async function setCustomProxyBaseUrl(rawUrl: string): Promise<string> {
+  const normalized = normalizeProxyUrl(rawUrl);
+  runtimeCustomProxyUrl = normalized;
+  clientScheduleCache.clear();
+  if (typeof window !== 'undefined') {
+    try {
+      if (normalized) {
+        window.localStorage.setItem(PROXY_URL_STORAGE_KEY, normalized);
+      } else {
+        window.localStorage.removeItem(PROXY_URL_STORAGE_KEY);
+      }
+    } catch {
+      // Storage unavailable
+    }
+  }
+  if (evenHubBridge.isRunningInEvenHubWebView()) {
+    await evenHubBridge.setNativeStorage(PROXY_URL_STORAGE_KEY, normalized);
+    // Switching proxy invalidates tokens sealed by a previous Worker's SESSION_SECRET
+    await evenHubBridge.setNativeStorage(EVEN_STORAGE_NJT_SESSION_KEY, '');
+  }
+  return normalized;
+}
 
 export interface RuntimeModeStatus extends BackendStatusResponse {
   backendAvailable: boolean;
+  proxyBaseUrl: string;
 }
 
 interface StandaloneSession {
@@ -63,18 +149,20 @@ const clientScheduleCache = new Map<
 >();
 
 function apiUrl(path: string): string {
-  return `${CONFIGURED_API_BASE}${path}`;
+  return `${getActiveProxyBaseUrl()}${path}`;
 }
 
 export async function probeRuntimeStatus(): Promise<RuntimeModeStatus> {
+  const activeBase = getActiveProxyBaseUrl();
   const fallbackAppUrl =
-    typeof window !== 'undefined' && window.location.origin.startsWith('http')
+    activeBase ||
+    (typeof window !== 'undefined' && window.location.origin.startsWith('http')
       ? window.location.origin
-      : 'standalone://evenhub';
+      : 'standalone://evenhub');
 
   try {
     const res = await fetch(apiUrl('/api/njtransit/status'), {
-      signal: AbortSignal.timeout(2500),
+      signal: AbortSignal.timeout(4000),
     });
     const contentType = res.headers.get('content-type') ?? '';
     if (res.ok && contentType.includes('application/json')) {
@@ -82,6 +170,7 @@ export async function probeRuntimeStatus(): Promise<RuntimeModeStatus> {
       return {
         ...data,
         backendAvailable: true,
+        proxyBaseUrl: activeBase,
       };
     }
   } catch {
@@ -96,6 +185,7 @@ export async function probeRuntimeStatus(): Promise<RuntimeModeStatus> {
     cacheSeconds: 45,
     appUrl: fallbackAppUrl,
     backendAvailable: false,
+    proxyBaseUrl: activeBase,
   };
 }
 
@@ -484,22 +574,37 @@ export async function connectTransitProvider(
     if (!response.ok || !data.sessionToken || !data.label || !data.expiresAt || !data.provider) {
       throw new Error(data.error || 'Could not verify credentials. Please try again.');
     }
-    if (input.provider === 'transitland' && evenHubBridge.isRunningInEvenHubWebView()) {
-      await evenHubBridge.setNativeStorage(EVEN_STORAGE_TRANSITLAND_KEY, input.apiKey.trim());
-    }
-    return {
+    const connectedSession: NjtSessionInfo = {
       sessionToken: data.sessionToken,
       provider: data.provider,
       label: data.label,
       environment: data.environment,
       expiresAt: data.expiresAt,
     };
+
+    if (evenHubBridge.isRunningInEvenHubWebView()) {
+      if (input.provider === 'transitland') {
+        await evenHubBridge.setNativeStorage(EVEN_STORAGE_TRANSITLAND_KEY, input.apiKey.trim());
+        await evenHubBridge.setNativeStorage(EVEN_STORAGE_NJT_SESSION_KEY, '');
+      } else if (connectedSession.provider === 'njtransit') {
+        // Persist only the Worker-sealed AES-GCM session token (never the user's password)
+        await evenHubBridge.setNativeStorage(
+          EVEN_STORAGE_NJT_SESSION_KEY,
+          JSON.stringify({
+            ...connectedSession,
+            proxyBaseUrl: getActiveProxyBaseUrl(),
+          }),
+        );
+      }
+    }
+
+    return connectedSession;
   }
 
-  // Standalone .ehpk on phone (no Express server)
+  // Standalone .ehpk on phone (no proxy configured)
   if (input.provider === 'njtransit') {
     throw new Error(
-      'NJ Transit RailData blocks direct phone WebView requests (CORS). Use Transitland API Key for zero-server phone mode, or build with VITE_API_BASE_URL pointing to a hosted Express proxy.',
+      'NJ Transit RailData blocks direct phone WebView requests (CORS). Save your Cloudflare Worker proxy URL in Account & Setup (or build with VITE_API_BASE_URL) to unlock live NJ Transit departures and track numbers.',
     );
   }
 
@@ -549,6 +654,46 @@ export async function restoreSavedEvenTransitSession(
 ): Promise<NjtSessionInfo | null> {
   if (!evenHubBridge.isRunningInEvenHubWebView()) return null;
 
+  // 1. Prefer a valid saved NJ Transit encrypted proxy session when proxy is reachable
+  if (backendAvailable) {
+    const rawNjtSession = (
+      await evenHubBridge.getNativeStorage(EVEN_STORAGE_NJT_SESSION_KEY)
+    )?.trim();
+    if (rawNjtSession) {
+      try {
+        const parsed = JSON.parse(rawNjtSession) as Partial<NjtSessionInfo> & {
+          proxyBaseUrl?: string;
+        };
+        const expiresMs = parsed.expiresAt ? Date.parse(parsed.expiresAt) : NaN;
+        const matchesProxy = (parsed.proxyBaseUrl ?? '') === getActiveProxyBaseUrl();
+
+        if (
+          parsed.provider === 'njtransit' &&
+          typeof parsed.sessionToken === 'string' &&
+          parsed.sessionToken.length > 0 &&
+          typeof parsed.label === 'string' &&
+          parsed.label.length > 0 &&
+          typeof parsed.expiresAt === 'string' &&
+          Number.isFinite(expiresMs) &&
+          expiresMs > Date.now() + 60_000 &&
+          matchesProxy
+        ) {
+          return {
+            sessionToken: parsed.sessionToken,
+            provider: 'njtransit',
+            label: parsed.label,
+            environment: parsed.environment === 'test' ? 'test' : 'production',
+            expiresAt: parsed.expiresAt,
+          };
+        }
+      } catch {
+        // Malformed saved session — wipe below
+      }
+      await evenHubBridge.setNativeStorage(EVEN_STORAGE_NJT_SESSION_KEY, '');
+    }
+  }
+
+  // 2. Fallback: restore saved Transitland API key
   const savedKey = (await evenHubBridge.getNativeStorage(EVEN_STORAGE_TRANSITLAND_KEY))?.trim();
   if (!savedKey) return null;
 
@@ -590,6 +735,7 @@ export async function disconnectTransitProvider(
 ): Promise<void> {
   if (evenHubBridge.isRunningInEvenHubWebView()) {
     await evenHubBridge.setNativeStorage(EVEN_STORAGE_TRANSITLAND_KEY, '');
+    await evenHubBridge.setNativeStorage(EVEN_STORAGE_NJT_SESSION_KEY, '');
   }
 
   if (sessionToken.startsWith('local_')) {
@@ -697,6 +843,9 @@ export async function loadStationDepartures(params: {
         sessionExpired?: boolean;
       };
       if (res.status === 401 && body.sessionExpired) {
+        if (evenHubBridge.isRunningInEvenHubWebView()) {
+          void evenHubBridge.setNativeStorage(EVEN_STORAGE_NJT_SESSION_KEY, '');
+        }
         return {
           data: {
             station,

@@ -1,0 +1,23 @@
+name = "njt-sight-proxy"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[vars]
+# NJ Transit environment: "production" (live trains + tracks) or "test" (sandbox)
+NJT_API_ENV = "production"
+
+# Comma-separated browser/WebView origins allowed to call this Worker.
+# Add your custom domain if you host the web companion elsewhere.
+ALLOWED_ORIGINS = "https://choudhary314.github.io,http://localhost:3000,http://localhost:5173,http://localhost,https://localhost,capacitor://localhost,ionic://localhost,app://localhost"
+
+# Allows local packaged .ehpk WebView requests that send Origin: null (file:// bundle)
+ALLOW_NULL_ORIGIN = "true"
+
+# Private credentials are NEVER placed in this file.
+# Set them securely via Wrangler secrets (encrypted in Cloudflare):
+#   npx wrangler secret put NJT_USERNAME
+#   npx wrangler secret put NJT_PASSWORD
+# Optional:
+#   npx wrangler secret put SESSION_SECRET
+#   npx wrangler secret put PROXY_ACCESS_KEY
+#   npx wrangler secret put TRANSITLAND_API_KEY

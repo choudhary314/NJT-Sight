@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   CheckCircle2,
+  Cloud,
   ExternalLink,
   Eye,
   EyeOff,
@@ -11,7 +12,11 @@ import { useState, type FormEvent } from 'react';
 import {
   connectTransitProvider,
   disconnectTransitProvider,
+  getActiveProxyBaseUrl,
+  getCustomProxyBaseUrl,
+  setCustomProxyBaseUrl,
   type ConnectCredentialsInput,
+  type RuntimeModeStatus,
 } from '../lib/clientTransitService.ts';
 import { evenHubBridge } from '../lib/evenHubBridge.ts';
 import type {
@@ -24,6 +29,8 @@ interface NjtAccountPanelProps {
   session: NjtSessionInfo | null;
   serverEnvConfigured: boolean;
   backendAvailable: boolean;
+  proxyBaseUrl: string;
+  onRefreshProxyStatus: () => Promise<RuntimeModeStatus>;
   onConnected: (session: NjtSessionInfo) => void;
   onDisconnected: () => void;
 }
@@ -32,10 +39,14 @@ export function NjtAccountPanel({
   session,
   serverEnvConfigured,
   backendAvailable,
+  proxyBaseUrl,
+  onRefreshProxyStatus,
   onConnected,
   onDisconnected,
 }: NjtAccountPanelProps) {
-  const [provider, setProvider] = useState<DataProviderId>('transitland');
+  const [provider, setProvider] = useState<DataProviderId>(
+    backendAvailable ? 'njtransit' : 'transitland',
+  );
   const [apiKey, setApiKey] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
 
@@ -44,9 +55,53 @@ export function NjtAccountPanel({
   const [environment, setEnvironment] = useState<NjtEnvironment>('production');
   const [showPassword, setShowPassword] = useState(false);
 
+  const [proxyInput, setProxyInput] = useState(() => proxyBaseUrl || getActiveProxyBaseUrl());
+  const [savingProxy, setSavingProxy] = useState(false);
+  const [proxyFeedback, setProxyFeedback] = useState<{
+    type: 'ok' | 'error';
+    message: string;
+  } | null>(null);
+
   const [submitting, setSubmitting] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const handleSaveProxy = async () => {
+    setProxyFeedback(null);
+    setError(null);
+    setSavingProxy(true);
+    try {
+      const normalized = await setCustomProxyBaseUrl(proxyInput);
+      setProxyInput(normalized);
+      const status = await onRefreshProxyStatus();
+      if (!normalized) {
+        setProxyFeedback({
+          type: 'ok',
+          message: 'Cleared custom proxy URL. Reverted to default runtime mode.',
+        });
+      } else if (status.backendAvailable) {
+        setProxyFeedback({
+          type: 'ok',
+          message: status.configured
+            ? `Connected to Cloudflare Worker (${status.provider === 'njtransit' ? 'NJ Transit Live Ready' : 'Transitland Ready'}). No phone login needed.`
+            : 'Proxy reachable. Sign in with your NJ Transit credentials below (or set NJT_USERNAME / NJT_PASSWORD secrets in Cloudflare).',
+        });
+      } else {
+        setProxyFeedback({
+          type: 'error',
+          message:
+            'Saved URL, but the proxy did not respond at /api/njtransit/status. Check that your Worker is deployed and allows this origin.',
+        });
+      }
+    } catch (err) {
+      setProxyFeedback({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Invalid proxy URL.',
+      });
+    } finally {
+      setSavingProxy(false);
+    }
+  };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -140,8 +195,10 @@ export function NjtAccountPanel({
                 Session valid until <span className="tabular-nums">{expiresLabel}</span>
               </p>
               <p className="mt-1.5 text-xs text-slate-500">
-                {evenHubBridge.isRunningInEvenHubWebView() && session.provider === 'transitland'
-                  ? 'Saved privately inside the Even app on your phone so it reconnects automatically until you tap Disconnect.'
+                {evenHubBridge.isRunningInEvenHubWebView()
+                  ? session.provider === 'njtransit'
+                    ? 'Encrypted 24-hour session saved privately inside the Even app (your password is never stored) so you stay signed in across restarts until it expires or you tap Disconnect.'
+                    : 'Saved privately inside the Even app on your phone so it reconnects automatically until you tap Disconnect.'
                   : 'Held strictly in active session memory—never saved to disk or browser storage.'}
               </p>
             </div>
@@ -173,35 +230,23 @@ export function NjtAccountPanel({
             Connect Live NJ Transit Data on Your Phone
           </h2>
           <p className="mt-1 text-sm leading-relaxed text-slate-600">
-            {evenHubBridge.isRunningInEvenHubWebView()
-              ? 'Enter your free Transitland API key once—it is saved privately inside the Even app so you stay connected across restarts until you disconnect.'
-              : 'Choose a free transit data provider right inside the app. Credentials are held in active session memory and never stored in browser storage.'}
+            Point NJT Sight to your free Cloudflare Worker proxy for live NJ Transit trains, delays,
+            and dynamic track numbers—or connect a Transitland key for zero-server scheduled times.
           </p>
           {serverEnvConfigured && (
-            <p className="mt-2 text-xs text-emerald-700">
-              A default server feed is active; signing in here lets you use your own personal
-              account or key for this session.
-            </p>
+            <div className="mt-3 flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900">
+              <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
+              <span>
+                <strong>Live feed active automatically via proxy secrets.</strong> You don&apos;t
+                need to sign in on your phone unless you want to override the feed for this session.
+              </span>
+            </div>
           )}
         </div>
       </div>
 
       {/* Provider Switcher */}
       <div className="mt-5 inline-flex items-center rounded-lg bg-slate-100 p-1">
-        <button
-          type="button"
-          onClick={() => {
-            setProvider('transitland');
-            setError(null);
-          }}
-          className={`px-3.5 py-2 text-xs font-semibold rounded-md whitespace-nowrap transition-colors ${
-            provider === 'transitland'
-              ? 'bg-white text-slate-900 shadow-xs'
-              : 'text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          Transitland API Key (Instant)
-        </button>
         <button
           type="button"
           onClick={() => {
@@ -216,7 +261,87 @@ export function NjtAccountPanel({
         >
           NJ Transit RailData (Live Tracks)
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            setProvider('transitland');
+            setError(null);
+          }}
+          className={`px-3.5 py-2 text-xs font-semibold rounded-md whitespace-nowrap transition-colors ${
+            provider === 'transitland'
+              ? 'bg-white text-slate-900 shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          Transitland API Key (Scheduled)
+        </button>
       </div>
+
+      {/* Cloudflare Worker Proxy URL Box (shown on NJ Transit tab) */}
+      {provider === 'njtransit' && (
+        <div className="mt-5 max-w-xl rounded-lg border border-slate-200 bg-slate-50/70 p-4">
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <label
+              htmlFor="proxy-url-input"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800"
+            >
+              <Cloud className="h-3.5 w-3.5 text-slate-500" />
+              Cloudflare Worker Proxy URL
+            </label>
+            <span className="font-mono text-[11px] text-slate-500">
+              {backendAvailable ? 'Proxy Reachable' : 'Not Connected'}
+            </span>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              id="proxy-url-input"
+              type="url"
+              value={proxyInput}
+              onChange={(e) => setProxyInput(e.target.value)}
+              placeholder="https://njt-sight-proxy.yourname.workers.dev"
+              className="flex-1 min-w-0 rounded-md border border-slate-300 bg-white px-3 py-2 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none"
+            />
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleSaveProxy()}
+                disabled={savingProxy}
+                className="inline-flex items-center justify-center rounded-md bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap"
+              >
+                {savingProxy ? 'Testing...' : 'Save & Test'}
+              </button>
+              {getCustomProxyBaseUrl() && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProxyInput('');
+                    void setCustomProxyBaseUrl('').then(() => onRefreshProxyStatus());
+                    setProxyFeedback({ type: 'ok', message: 'Cleared custom proxy URL.' });
+                  }}
+                  className="inline-flex items-center justify-center rounded-md border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 whitespace-nowrap"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+          <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+            Deploy <span className="font-mono">worker/</span> to Cloudflare Workers ($0/mo free tier)
+            with your <span className="font-mono">NJT_USERNAME</span> and{' '}
+            <span className="font-mono">NJT_PASSWORD</span> secrets to bypass CORS with zero phone
+            logins.
+          </p>
+          {proxyFeedback && (
+            <p
+              className={`mt-2 text-xs font-medium ${
+                proxyFeedback.type === 'ok' ? 'text-emerald-700' : 'text-red-700'
+              }`}
+            >
+              {proxyFeedback.message}
+            </p>
+          )}
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} className="mt-5 space-y-4 max-w-xl" noValidate>
         {provider === 'transitland' ? (
@@ -261,10 +386,9 @@ export function NjtAccountPanel({
                 </button>
               </div>
               <p className="mt-2 text-xs text-slate-500">
-                Free tier includes 5,000 requests/month across NJ Transit Rail GTFS &amp; GTFS-RT.
-                Connecting via Transitland automatically sets polling to 60s and caches stops to
-                conserve your quota. Note: dynamic NY Penn track numbers require NJ Transit
-                RailData.
+                Free tier includes 5,000 requests/month for NJ Transit scheduled GTFS timetables
+                with zero server required. For live delays and dynamic NY Penn track numbers, use
+                NJ Transit RailData via Cloudflare Workers.
               </p>
             </div>
 
