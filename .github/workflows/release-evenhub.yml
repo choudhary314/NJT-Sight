@@ -9,6 +9,7 @@ on:
     paths-ignore:
       - 'docs/**'
       - 'README.md'
+      - 'CHANGELOG.md'
   workflow_dispatch:
     inputs:
       create_release:
@@ -119,6 +120,10 @@ jobs:
           rm -f release-artifacts/app.packed.json
           cp "release-artifacts/njt-sight-v${APP_VERSION}.ehpk" "release-artifacts/njt-sight.ehpk"
           (cd release-artifacts && sha256sum "njt-sight-v${APP_VERSION}.ehpk" "njt-sight.ehpk" > SHA256SUMS.txt)
+          npm run release:notes -- \
+            --out release-artifacts/RELEASE_NOTES.md \
+            --evenhub-out release-artifacts/EVENHUB_CHANGELOG.txt \
+            --sha256-file release-artifacts/SHA256SUMS.txt
           ls -lh release-artifacts
 
       - name: Upload workflow build artifact
@@ -171,15 +176,38 @@ jobs:
               "release-artifacts/njt-sight-v${APP_VERSION}.ehpk" \
               "release-artifacts/njt-sight.ehpk" \
               "release-artifacts/SHA256SUMS.txt" \
+              "release-artifacts/RELEASE_NOTES.md" \
               --clobber
+            gh release edit "$TAG" \
+              --title "NJT Sight ${TAG}" \
+              --notes-file "release-artifacts/RELEASE_NOTES.md"
           else
             gh release create "$TAG" \
               "release-artifacts/njt-sight-v${APP_VERSION}.ehpk" \
               "release-artifacts/njt-sight.ehpk" \
               "release-artifacts/SHA256SUMS.txt" \
+              "release-artifacts/RELEASE_NOTES.md" \
               --target "$GITHUB_SHA" \
               --title "NJT Sight ${TAG}" \
-              --generate-notes
+              --notes-file "release-artifacts/RELEASE_NOTES.md"
+          fi
+
+      - name: Update CHANGELOG.md on main
+        if: >-
+          steps.release_check.outputs.should_release == 'true' &&
+          github.ref == 'refs/heads/main' &&
+          github.actor != 'github-actions[bot]'
+        env:
+          APP_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          npm run release:notes -- --update-changelog
+          if ! git diff --quiet CHANGELOG.md; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add CHANGELOG.md
+            git commit -m "docs(release): update CHANGELOG.md for v${APP_VERSION}"
+            git pull --rebase origin main
+            git push origin HEAD:main
           fi
 
   publish-evenhub:
@@ -251,12 +279,16 @@ jobs:
           APP_VERSION: ${{ needs.build-and-release.outputs.version }}
           PACKAGE_ID: ${{ needs.build-and-release.outputs.package_id }}
         run: |
-          CHANGELOG="$(node -e "
-            const fs = require('fs');
-            const raw = (JSON.parse(fs.readFileSync('app.json', 'utf8')).changelog || '').trim();
-            const text = raw || 'Automated release v' + process.env.APP_VERSION;
-            console.log(text.slice(0, 500));
-          ")"
+          if [ -s release-artifacts/EVENHUB_CHANGELOG.txt ]; then
+            CHANGELOG="$(cat release-artifacts/EVENHUB_CHANGELOG.txt | tr '\n' ' ' | cut -c1-500)"
+          else
+            CHANGELOG="$(node -e "
+              const fs = require('fs');
+              const raw = (JSON.parse(fs.readFileSync('app.json', 'utf8')).changelog || '').trim();
+              const text = raw || 'Automated release v' + process.env.APP_VERSION;
+              console.log(text.slice(0, 500));
+            ")"
+          fi
           set +e
           UPLOAD_OUT="$(evenhub upload "release-artifacts/njt-sight-v${APP_VERSION}.ehpk" --package-id "$PACKAGE_ID" -m "$CHANGELOG" --json 2>&1)"
           UPLOAD_RC=$?
