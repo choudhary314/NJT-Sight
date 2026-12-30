@@ -116,29 +116,36 @@ Even G2 firmware renders `TextContainerProperty` boxes in a proportional font at
   * Container #3 sets isEventCapture: 1 (exactly one capture container per page)
 ```
 
+<!-- AUTODOC:START id="readme-mermaid" -->
+> Auto-generated from the live codebase (`v1.0.7` · `158` stations · `19` TypeScript modules) via `npm run docs:generate`.
+
 ### System Architecture
+
+_Even App WebView ↔ Even Hub SDK ↔ Even G2 HUD + Dashboard Widget (158 stations, 5 API routes)_
 
 ```mermaid
 flowchart LR
   subgraph Phone["Even App WebView (Phone / .ehpk)"]
-    UI["React Companion UI\n1:1 Preview & Directory"]
+    UI["React Companion UI\n1:1 Preview & 158-Station Directory"]
     GPS["Location Service\nHaversine over 158 NJT Stations"]
-    Store["Even App Private Storage\nEncrypted Session / Key & Proxy URL"]
+    Store["Even App Private Storage\nEncrypted Session, Proxy URL & Widget Keys"]
     HUD["HUD Frame Builder\n7 Framed LVGL Containers"]
     Bridge["EvenHubBridgeClient\n@evenrealities/even_hub_sdk"]
     Transit["Client Transit Service\nStandalone or Proxy"]
+    WidgetSync["Widget Sync & Manifest\n60s Background Poll"]
   end
 
   subgraph Glasses["Even Realities G2"]
-    LVGL["576x288 Waveguide Display\n4-bit Monochrome Green"]
+    LVGL["576x288 Waveguide HUD\n4-bit Monochrome Green"]
     Input["Rear Temple TouchBars & R1 Ring"]
+    DashWidget["G2 Dashboard Widget\nCard 352x288 (5 boxes)\nExpanded 576x288 (8 boxes)"]
   end
 
-  subgraph Providers["Transit Data Sources"]
+  subgraph Feeds["Transit Data Sources"]
     Demo["Local Demo Engine"]
-    TL["Transitland v2 REST API\nPublished NJT GTFS"]
-    Proxy["Cloudflare Worker Proxy\nworker/ ($0/mo Free Tier)"]
-    NJT["NJ Transit RailData API\nLive Delays & Tracks"]
+    TL["Transitland v2 REST\nPublished NJT GTFS"]
+    Proxy["Cloudflare Worker Proxy\n5 API Routes ($0/mo Free Tier)"]
+    NJT["NJ Transit RailData\nLive Delays & Tracks"]
   end
 
   UI --> HUD --> Bridge
@@ -152,9 +159,15 @@ flowchart LR
   Transit -->|"Direct HTTPS"| TL
   Transit -.->|"CORS-Safe HTTPS + Bearer"| Proxy
   Proxy -.->|"AES-GCM Token or Secrets"| NJT
+  UI --> WidgetSync
+  WidgetSync --> Store
+  Store -.->|"GET /api/njtransit/widget"| Proxy
+  Proxy -.->|"Card & Expanded Bindings"| DashWidget
 ```
 
-### Startup, GPS, Session Refresh & Gesture Sequence
+### Launch, GPS, Silent Refresh & Dashboard Widget Sequence
+
+_End-to-end session restore, 60s background widget polling, and flicker-free HUD updates_
 
 ```mermaid
 sequenceDiagram
@@ -163,35 +176,42 @@ sequenceDiagram
   participant App as NJT Sight WebView
   participant SDK as Even Hub SDK
   participant G2 as Even G2 Glasses
-  participant Worker as Cloudflare Worker Proxy
+  participant Worker as Cloudflare Worker
   participant NJT as NJ Transit RailData
 
   User->>App: Open NJT Sight in Even App
   App->>SDK: waitForEvenAppBridge()
-  par Restore Saved Session
+  par Restore Session
     App->>SDK: getLocalStorage("njtsight_njt_session" / proxy URL)
     SDK-->>App: Sealed AES-GCM token (24h or 30d)
   and Nearest Station
     App->>SDK: getAppLocation(Medium)
     SDK-->>App: Phone GPS (lat, lng)
-    App->>App: Haversine match -> closest NJT station
+    App->>App: Haversine match across 158 stations
   end
 
   App->>Worker: GET /api/njtransit/departures (Bearer token)
-  alt Daily 24h NJT token expired (30-day opt-in active)
+  alt Daily 24h NJT token expired (30d opt-in active)
     Worker->>NJT: POST /getToken (silent re-auth)
     NJT-->>Worker: Fresh 24h UserToken
-    Worker->>Worker: Re-seal AES-GCM token (preserves 30d cap)
+    Worker->>Worker: Re-seal AES-GCM token (keeps 30d cap)
   end
   Worker->>NJT: POST /getTrainSchedule19Rec (25s cache)
   NJT-->>Worker: Live departures, delays & track numbers
-  Worker-->>App: Departures JSON (+ X-Refreshed-Session-Token if renewed)
+  Worker-->>App: Departures JSON (+ X-Refreshed-Session-Token)
   App->>SDK: createStartUpPageContainer(7 framed boxes)
   SDK->>G2: Render 576x288 HUD
 
-  loop Polling & Clock Tick
+  loop Refresh & Clock Tick
     App->>SDK: textContainerUpgrade(changed boxes only)
-    SDK->>G2: Flicker-free differential update
+    SDK->>G2: Flicker-free partial update
+  end
+
+  loop Background Dashboard Widget (60s via widget/manifest.json)
+    App->>SDK: Sync nearest station, lat/lng & Bearer auth to localStorage
+    SDK->>Worker: GET /api/njtransit/widget?mode=nearest&lat&lng&station
+    Worker-->>SDK: Next train per line (Card 352x288 + Expanded 576x288)
+    SDK->>G2: Update Dashboard Card & Expanded views
   end
 
   User->>G2: Swipe rear temple TouchBar or R1 Ring
@@ -201,21 +221,136 @@ sequenceDiagram
   App->>SDK: textContainerUpgrade(updated columns)
 ```
 
-### Data Provider Routing
+### Data Provider & Endpoint Routing
+
+_Live routing across 5 API routes: Standalone phone mode vs. $0/month Cloudflare Worker_
 
 ```mermaid
 flowchart TD
-  Start["Load Station Departures"] --> Mode{"Proxy Configured?"}
+  Start["Transit Data Request"] --> Surface{"Surface"}
+  Surface -->|"Full G2 HUD App"| Mode{"Proxy Configured?"}
+  Surface -->|"G2 Dashboard Widget\n(GET /api/njtransit/widget)"| WidgetRes{"mode = nearest\n& lat/lng present?"}
+  WidgetRes -->|"Yes"| Nearest["Resolve Nearest Station\nvia Haversine (158 Stops)"]
+  WidgetRes -->|"No"| PinFallback["Use Synced/Pinned Station\n(Fallback: NY Penn)"]
+  Nearest --> PerLine["Select Next Train Per Line\n(Card 352x288 & Expanded 576x288)"]
+  PinFallback --> PerLine
+  PerLine --> Creds
   Mode -->|"No (Standalone .ehpk)"| Key{"Transitland Key\nConnected?"}
   Key -->|"Yes"| TL["Transitland v2 REST API\nf-dr5-nj~transit~rail\nPublished NJT GTFS Schedules"]
   Key -->|"No"| Demo["Local NJT Demo Engine\nSimulated Schedules"]
 
-  Mode -->|"Yes (Cloudflare Worker\nworker/)"| Creds{"Worker Mode?"}
-  Creds -->|"Public Multi-User\n(SESSION_SECRET + User Login)"| NJT["NJ Transit DepartureVision\nLive Delays, Boarding & Tracks\n(24h or 30d Auto-Refresh Token)"]
-  Creds -->|"Private Single-User\n(NJT_USERNAME / NJT_PASSWORD)"| NJT
-  Creds -->|"Transitland Key"| TL
-  Creds -->|"None"| Demo
+  Mode -->|"Yes (Cloudflare Worker\nworker/src/index.ts)"| Creds{"Auth & Secrets Priority"}
+  Creds -->|"1. User Bearer Token\n(AES-256-GCM 24h or 30d)"| NJT["NJ Transit DepartureVision\nLive Delays, Boarding & Tracks"]
+  Creds -->|"2. Worker Secrets\n(NJT_USERNAME / PASSWORD)"| NJT
+  Creds -->|"3. Transitland Key"| TL
+  Creds -->|"4. Fallback"| Demo
 ```
+
+### Live TypeScript Module Dependency Graph
+
+_Auto-generated from live TypeScript imports across 19 runtime modules in src/ and worker/src/_
+
+```mermaid
+flowchart LR
+  subgraph layer_ui["UI & Views (src/)"]
+    m_src_App["App.tsx"]
+    m_src_components_DepartureBoard["DepartureBoard.tsx"]
+    m_src_components_EvenG2HudSimulator["EvenG2HudSimulator.tsx"]
+    m_src_components_EvenG2WidgetPreview["EvenG2WidgetPreview.tsx"]
+    m_src_components_NjtAccountPanel["NjtAccountPanel.tsx"]
+    m_src_components_PayloadInspectorView["PayloadInspectorView.tsx"]
+    m_src_components_SetupGuideView["SetupGuideView.tsx"]
+    m_src_components_StationSidebar["StationSidebar.tsx"]
+  end
+  subgraph layer_lib["Core Services & Bridges (src/lib/)"]
+    m_src_lib_clientTransitService["clientTransitService.ts"]
+    m_src_lib_evenG2Hud["evenG2Hud.ts"]
+    m_src_lib_evenG2Widget["evenG2Widget.ts"]
+    m_src_lib_evenHubBridge["evenHubBridge.ts"]
+    m_src_lib_locationService["locationService.ts"]
+    m_src_lib_storage["storage.ts"]
+    m_src_lib_widgetSync["widgetSync.ts"]
+  end
+  subgraph layer_data["Transit Data & Demo Engine"]
+    m_src_data_njtStationCoords["njtStationCoords.ts"]
+    m_src_data_njtStations["njtStations.ts"]
+    m_src_server_njtDemoEngine["njtDemoEngine.ts"]
+  end
+  subgraph layer_worker["Cloudflare Worker (worker/src/)"]
+    m_worker_src_index["worker/index.ts"]
+  end
+
+  m_src_App --> m_src_components_DepartureBoard
+  m_src_App --> m_src_components_EvenG2HudSimulator
+  m_src_App --> m_src_components_EvenG2WidgetPreview
+  m_src_App --> m_src_components_PayloadInspectorView
+  m_src_App --> m_src_components_SetupGuideView
+  m_src_App --> m_src_components_StationSidebar
+  m_src_App --> m_src_data_njtStationCoords
+  m_src_App --> m_src_data_njtStations
+  m_src_App --> m_src_lib_clientTransitService
+  m_src_App --> m_src_lib_evenG2Hud
+  m_src_App --> m_src_lib_evenG2Widget
+  m_src_App --> m_src_lib_evenHubBridge
+  m_src_App --> m_src_lib_locationService
+  m_src_App --> m_src_lib_storage
+  m_src_App --> m_src_lib_widgetSync
+  m_src_components_DepartureBoard --> m_src_data_njtStations
+  m_src_components_EvenG2HudSimulator --> m_src_lib_evenG2Hud
+  m_src_components_EvenG2WidgetPreview --> m_src_data_njtStationCoords
+  m_src_components_EvenG2WidgetPreview --> m_src_data_njtStations
+  m_src_components_EvenG2WidgetPreview --> m_src_lib_evenG2Widget
+  m_src_components_NjtAccountPanel --> m_src_lib_clientTransitService
+  m_src_components_NjtAccountPanel --> m_src_lib_evenHubBridge
+  m_src_components_PayloadInspectorView --> m_src_lib_evenG2Hud
+  m_src_components_SetupGuideView --> m_src_components_NjtAccountPanel
+  m_src_components_StationSidebar --> m_src_data_njtStationCoords
+  m_src_components_StationSidebar --> m_src_data_njtStations
+  m_src_data_njtStationCoords --> m_src_data_njtStations
+  m_src_lib_clientTransitService --> m_src_data_njtStations
+  m_src_lib_clientTransitService --> m_src_lib_evenHubBridge
+  m_src_lib_clientTransitService --> m_src_lib_widgetSync
+  m_src_lib_clientTransitService --> m_src_server_njtDemoEngine
+  m_src_lib_evenG2Widget --> m_src_data_njtStationCoords
+  m_src_lib_evenG2Widget --> m_src_data_njtStations
+  m_src_lib_locationService --> m_src_data_njtStationCoords
+  m_src_lib_locationService --> m_src_lib_evenHubBridge
+  m_src_lib_storage --> m_src_data_njtStations
+  m_src_lib_widgetSync --> m_src_lib_evenG2Widget
+  m_src_lib_widgetSync --> m_src_lib_evenHubBridge
+  m_src_server_njtDemoEngine --> m_src_data_njtStations
+  m_worker_src_index --> m_src_data_njtStationCoords
+  m_worker_src_index --> m_src_data_njtStations
+  m_worker_src_index --> m_src_lib_evenG2Widget
+  m_worker_src_index --> m_src_server_njtDemoEngine
+```
+
+### CI/CD & Auto-Documentation Pipeline
+
+_Derived from 3 GitHub Actions workflows in .github/workflows/_
+
+```mermaid
+flowchart LR
+  Push["Git Push / PR / Tag"] --> Gate{"Changed Paths & Branch"}
+  Gate -->|"push, workflow_dispatch"| wf_0["Deploy Cloudflare Worker Proxy\n(deploy-worker.yml)"]
+  wf_0 --> OutWorker["Cloudflare Workers\nnjt-sight-proxy.workers.dev"]
+  Gate -->|"push, workflow_dispatch"| wf_1["Build & Release Even Hub Package\n(release-evenhub.yml)"]
+  wf_1 --> OutEhpk["njt-sight-v1.0.7.ehpk\nGitHub Release & Artifact"]
+  Gate -->|"push, pull_request, workflow_dispatch"| wf_2["Update Mermaid Docs & Deploy Pages\n(update-docs.yml)"]
+  wf_2 --> OutPages["Auto-Synced Mermaid Docs\nGitHub Pages (/docs)"]
+```
+
+### Discovered API Endpoints
+
+| Method | Route | Runtime | Purpose |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/` | Cloudflare Worker | Health check & configured provider/environment status |
+| `GET` | `/api/njtransit/status` | Cloudflare Worker, Local Express | Reports proxy reachability, provider mode, and cache TTL |
+| `POST` | `/api/njtransit/connect` | Cloudflare Worker, Local Express | Authenticates NJ Transit or Transitland credentials and seals AES-256-GCM Bearer token (24h or 30d) |
+| `POST` | `/api/njtransit/disconnect` | Cloudflare Worker, Local Express | Clears active transit session |
+| `GET` | `/api/njtransit/departures` | Cloudflare Worker, Local Express | Fetches cached live/demo departures for a station and optional rail line filter |
+| `GET` | `/api/njtransit/widget` | Cloudflare Worker, Local Express | Even G2 Dashboard Widget payload (nearest station by lat/lng or pinned stop, next train per line) |
+<!-- AUTODOC:END id="readme-mermaid" -->
 
 ### Free Live NJ Transit Proxy on Cloudflare Workers ($0/month)
 
