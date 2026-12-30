@@ -620,6 +620,57 @@
         text-align: center;
       }
 
+      .mermaid-wide {
+        min-width: 820px;
+      }
+
+      .autodoc-banner {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 16px;
+        margin-bottom: 18px;
+        border-radius: var(--radius-md);
+        border: 1px solid var(--border);
+        background: var(--surface);
+        font-size: 13px;
+        color: var(--ink-secondary);
+      }
+
+      .autodoc-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 999px;
+        background: #10b981;
+        flex-shrink: 0;
+      }
+
+      .autodoc-meta {
+        margin-left: auto;
+        font-size: 12px;
+        color: var(--ink-muted);
+      }
+
+      .autodoc-badge {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 11px;
+        font-weight: 600;
+        color: #047857;
+        background: #ecfdf5;
+        border: 1px solid #a7f3d0;
+        border-radius: 999px;
+        padding: 3px 10px;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      .autodoc-footnote {
+        font-size: 12.5px;
+        color: var(--ink-muted);
+        margin: -12px 2px 24px;
+      }
+
       /* Code Blocks */
       .code-card {
         background: #0f172a;
@@ -1019,6 +1070,7 @@
           </div>
 
           <!-- At-a-Glance Highlights -->
+          <!-- AUTODOC:START id="metrics-strip" -->
           <div class="metrics-strip">
             <div class="metric-cell">
               <div class="metric-val tabular">158</div>
@@ -1026,17 +1078,18 @@
             </div>
             <div class="metric-cell">
               <div class="metric-val tabular">Next 3</div>
-              <div class="metric-label">Upcoming trains always visible without scrolling</div>
+              <div class="metric-label">Upcoming trains across 7 framed 576×288 HUD boxes</div>
             </div>
             <div class="metric-cell">
               <div class="metric-val">Auto GPS</div>
               <div class="metric-label">Opens to your closest station, yields to manual picks</div>
             </div>
             <div class="metric-cell">
-              <div class="metric-val">30-Day Login</div>
-              <div class="metric-label">Encrypted phone session with silent daily NJT refresh</div>
+              <div class="metric-val">G2 Widget</div>
+              <div class="metric-label">Nearest-station Dashboard card (352×288) &amp; expanded view (60s sync)</div>
             </div>
           </div>
+<!-- AUTODOC:END id="metrics-strip" -->
         </div>
       </section>
 
@@ -1457,55 +1510,74 @@
           </div>
 
           <!-- Live Mermaid Architecture Diagrams -->
+          <!-- AUTODOC:START id="mermaid-diagrams" -->
+          <div class="autodoc-banner">
+            <span class="autodoc-dot" aria-hidden="true"></span>
+            <span><strong>Live Repository Diagrams</strong> · Auto-synced from source imports, routes &amp; manifests</span>
+            <span class="mono autodoc-meta">v1.0.7 · Even App 2.5.0+ · 158 stations · 5 API routes · 19 runtime modules</span>
+          </div>
+
           <div class="mermaid-stack" style="margin-bottom: 24px">
-            <div class="mermaid-card">
+            <div class="mermaid-card" id="diagram-system-architecture">
               <div class="mermaid-head">
-                <h3>System Architecture</h3>
-                <p>Even App WebView ↔ Even Hub SDK ↔ Even G2 Glasses &amp; Cloudflare Worker Proxy</p>
+                <div>
+                  <h3>System Architecture</h3>
+                  <p>Even App WebView ↔ Even Hub SDK ↔ Even G2 HUD + Dashboard Widget (158 stations, 5 API routes)</p>
+                </div>
+                <span class="autodoc-badge">Auto-generated</span>
               </div>
               <div class="mermaid-body">
                 <pre class="mermaid">
 flowchart LR
   subgraph Phone["Even App WebView (Phone / .ehpk)"]
-    UI["React Companion UI\n1:1 Preview & Station Directory"]
+    UI["React Companion UI\n1:1 Preview &amp; 158-Station Directory"]
     GPS["Location Service\nHaversine over 158 NJT Stations"]
-    Store["Even App Private Storage\nEncrypted Session / Key & Proxy URL"]
+    Store["Even App Private Storage\nEncrypted Session, Proxy URL &amp; Widget Keys"]
     HUD["HUD Frame Builder\n7 Framed LVGL Containers"]
     Bridge["EvenHubBridgeClient\n@evenrealities/even_hub_sdk"]
     Transit["Client Transit Service\nStandalone or Proxy"]
+    WidgetSync["Widget Sync &amp; Manifest\n60s Background Poll"]
   end
 
   subgraph Glasses["Even Realities G2"]
-    LVGL["576x288 Waveguide Display\n4-bit Monochrome Green"]
-    Input["Rear Temple TouchBars & R1 Ring"]
+    LVGL["576x288 Waveguide HUD\n4-bit Monochrome Green"]
+    Input["Rear Temple TouchBars &amp; R1 Ring"]
+    DashWidget["G2 Dashboard Widget\nCard 352x288 (5 boxes)\nExpanded 576x288 (8 boxes)"]
   end
 
-  subgraph Feeds["Data Sources"]
+  subgraph Feeds["Transit Data Sources"]
     Demo["Local Demo Engine"]
     TL["Transitland v2 REST\nPublished NJT GTFS"]
-    Proxy["Cloudflare Worker Proxy\nworker/ ($0/mo Free Tier)"]
-    NJT["NJ Transit RailData\nLive Delays & Tracks"]
+    Proxy["Cloudflare Worker Proxy\n5 API Routes ($0/mo Free Tier)"]
+    NJT["NJ Transit RailData\nLive Delays &amp; Tracks"]
   end
 
-  UI --> HUD --> Bridge
-  GPS --> UI
+  UI --&gt; HUD --&gt; Bridge
+  GPS --&gt; UI
   Store &lt;--&gt; Transit
   UI &lt;--&gt; Transit
   Bridge &lt;--&gt;|"Flutter Bridge to BLE"| LVGL
-  Input -->|"onEvenHubEvent"| Bridge
-  Bridge -->|"Gesture Actions"| UI
-  Transit --> Demo
-  Transit -->|"Direct HTTPS"| TL
-  Transit -.->|"CORS-Safe HTTPS + Bearer"| Proxy
-  Proxy -.->|"AES-GCM Token or Secrets"| NJT
+  Input --&gt;|"onEvenHubEvent"| Bridge
+  Bridge --&gt;|"Gesture Actions"| UI
+  Transit --&gt; Demo
+  Transit --&gt;|"Direct HTTPS"| TL
+  Transit -.-&gt;|"CORS-Safe HTTPS + Bearer"| Proxy
+  Proxy -.-&gt;|"AES-GCM Token or Secrets"| NJT
+  UI --&gt; WidgetSync
+  WidgetSync --&gt; Store
+  Store -.-&gt;|"GET /api/njtransit/widget"| Proxy
+  Proxy -.-&gt;|"Card &amp; Expanded Bindings"| DashWidget
                 </pre>
               </div>
             </div>
 
-            <div class="mermaid-card">
+            <div class="mermaid-card" id="diagram-runtime-sequence">
               <div class="mermaid-head">
-                <h3>Launch, GPS, 30-Day Silent Refresh &amp; Gesture Sequence</h3>
-                <p>How NJT Sight restores encrypted sessions, renews daily NJT tokens, and updates flicker-free</p>
+                <div>
+                  <h3>Launch, GPS, Silent Refresh &amp; Dashboard Widget Sequence</h3>
+                  <p>End-to-end session restore, 60s background widget polling, and flicker-free HUD updates</p>
+                </div>
+                <span class="autodoc-badge">Auto-generated</span>
               </div>
               <div class="mermaid-body">
                 <pre class="mermaid">
@@ -1518,65 +1590,253 @@ sequenceDiagram
   participant Worker as Cloudflare Worker
   participant NJT as NJ Transit RailData
 
-  User->>App: Open NJT Sight in Even App
-  App->>SDK: waitForEvenAppBridge()
+  User-&gt;&gt;App: Open NJT Sight in Even App
+  App-&gt;&gt;SDK: waitForEvenAppBridge()
   par Restore Session
-    App->>SDK: getLocalStorage("njtsight_njt_session" / proxy URL)
-    SDK-->>App: Sealed AES-GCM token (24h or 30d)
+    App-&gt;&gt;SDK: getLocalStorage("njtsight_njt_session" / proxy URL)
+    SDK--&gt;&gt;App: Sealed AES-GCM token (24h or 30d)
   and Nearest Station
-    App->>SDK: getAppLocation(Medium)
-    SDK-->>App: Phone GPS (lat, lng)
-    App->>App: Haversine match -> closest NJT station
+    App-&gt;&gt;SDK: getAppLocation(Medium)
+    SDK--&gt;&gt;App: Phone GPS (lat, lng)
+    App-&gt;&gt;App: Haversine match across 158 stations
   end
 
-  App->>Worker: GET /api/njtransit/departures (Bearer token)
+  App-&gt;&gt;Worker: GET /api/njtransit/departures (Bearer token)
   alt Daily 24h NJT token expired (30d opt-in active)
-    Worker->>NJT: POST /getToken (silent re-auth)
-    NJT-->>Worker: Fresh 24h UserToken
-    Worker->>Worker: Re-seal AES-GCM token (keeps 30d cap)
+    Worker-&gt;&gt;NJT: POST /getToken (silent re-auth)
+    NJT--&gt;&gt;Worker: Fresh 24h UserToken
+    Worker-&gt;&gt;Worker: Re-seal AES-GCM token (keeps 30d cap)
   end
-  Worker->>NJT: POST /getTrainSchedule19Rec (25s cache)
-  NJT-->>Worker: Live departures, delays & track numbers
-  Worker-->>App: Departures JSON (+ X-Refreshed-Session-Token)
-  App->>SDK: createStartUpPageContainer(7 framed boxes)
-  SDK->>G2: Render 576x288 HUD
+  Worker-&gt;&gt;NJT: POST /getTrainSchedule19Rec (25s cache)
+  NJT--&gt;&gt;Worker: Live departures, delays &amp; track numbers
+  Worker--&gt;&gt;App: Departures JSON (+ X-Refreshed-Session-Token)
+  App-&gt;&gt;SDK: createStartUpPageContainer(7 framed boxes)
+  SDK-&gt;&gt;G2: Render 576x288 HUD
 
-  loop Refresh & Clock Tick
-    App->>SDK: textContainerUpgrade(changed boxes only)
-    SDK->>G2: Flicker-free partial update
+  loop Refresh &amp; Clock Tick
+    App-&gt;&gt;SDK: textContainerUpgrade(changed boxes only)
+    SDK-&gt;&gt;G2: Flicker-free partial update
   end
 
-  User->>G2: Swipe rear temple TouchBar or R1 Ring
-  G2-->>SDK: onEvenHubEvent(SCROLL_BOTTOM_EVENT)
-  SDK-->>App: Switch favorite (locks manual override)
-  App->>Worker: Fetch departures for next favorite
-  App->>SDK: textContainerUpgrade(updated columns)
+  loop Background Dashboard Widget (60s via widget/manifest.json)
+    App-&gt;&gt;SDK: Sync nearest station, lat/lng &amp; Bearer auth to localStorage
+    SDK-&gt;&gt;Worker: GET /api/njtransit/widget?mode=nearest&amp;lat&amp;lng&amp;station
+    Worker--&gt;&gt;SDK: Next train per line (Card 352x288 + Expanded 576x288)
+    SDK-&gt;&gt;G2: Update Dashboard Card &amp; Expanded views
+  end
+
+  User-&gt;&gt;G2: Swipe rear temple TouchBar or R1 Ring
+  G2--&gt;&gt;SDK: onEvenHubEvent(SCROLL_BOTTOM_EVENT)
+  SDK--&gt;&gt;App: Switch favorite (locks manual override)
+  App-&gt;&gt;Worker: Fetch departures for next favorite
+  App-&gt;&gt;SDK: textContainerUpgrade(updated columns)
                 </pre>
               </div>
             </div>
 
-            <div class="mermaid-card">
+            <div class="mermaid-card" id="diagram-data-provider-routing">
               <div class="mermaid-head">
-                <h3>Data Provider Routing</h3>
-                <p>Standalone phone mode vs. $0/month Cloudflare Worker (Public Multi-User or Private)</p>
+                <div>
+                  <h3>Data Provider &amp; Endpoint Routing</h3>
+                  <p>Live routing across 5 API routes: Standalone phone mode vs. $0/month Cloudflare Worker</p>
+                </div>
+                <span class="autodoc-badge">Auto-generated</span>
               </div>
               <div class="mermaid-body">
                 <pre class="mermaid">
 flowchart TD
-  Start["Load Station Departures"] --> Mode{"Proxy Configured?"}
-  Mode -->|"No (Standalone .ehpk)"| Key{"Transitland Key\nConnected?"}
-  Key -->|"Yes"| TL["Transitland v2 REST API\nf-dr5-nj~transit~rail\nPublished NJT GTFS Schedules"]
-  Key -->|"No"| Demo["Local NJT Demo Engine\nSimulated Schedules"]
+  Start["Transit Data Request"] --&gt; Surface{"Surface"}
+  Surface --&gt;|"Full G2 HUD App"| Mode{"Proxy Configured?"}
+  Surface --&gt;|"G2 Dashboard Widget\n(GET /api/njtransit/widget)"| WidgetRes{"mode = nearest\n&amp; lat/lng present?"}
+  WidgetRes --&gt;|"Yes"| Nearest["Resolve Nearest Station\nvia Haversine (158 Stops)"]
+  WidgetRes --&gt;|"No"| PinFallback["Use Synced/Pinned Station\n(Fallback: NY Penn)"]
+  Nearest --&gt; PerLine["Select Next Train Per Line\n(Card 352x288 &amp; Expanded 576x288)"]
+  PinFallback --&gt; PerLine
+  PerLine --&gt; Creds
+  Mode --&gt;|"No (Standalone .ehpk)"| Key{"Transitland Key\nConnected?"}
+  Key --&gt;|"Yes"| TL["Transitland v2 REST API\nf-dr5-nj~transit~rail\nPublished NJT GTFS Schedules"]
+  Key --&gt;|"No"| Demo["Local NJT Demo Engine\nSimulated Schedules"]
 
-  Mode -->|"Yes (Cloudflare Worker\nworker/)"| Creds{"Worker Mode?"}
-  Creds -->|"Public Multi-User\n(SESSION_SECRET + User Login)"| NJT["NJ Transit DepartureVision\nLive Delays, Boarding & Tracks\n(24h or 30d Auto-Refresh)"]
-  Creds -->|"Private Single-User\n(NJT_USERNAME / NJT_PASSWORD)"| NJT
-  Creds -->|"Transitland Key"| TL
-  Creds -->|"None"| Demo
+  Mode --&gt;|"Yes (Cloudflare Worker\nworker/src/index.ts)"| Creds{"Auth &amp; Secrets Priority"}
+  Creds --&gt;|"1. User Bearer Token\n(AES-256-GCM 24h or 30d)"| NJT["NJ Transit DepartureVision\nLive Delays, Boarding &amp; Tracks"]
+  Creds --&gt;|"2. Worker Secrets\n(NJT_USERNAME / PASSWORD)"| NJT
+  Creds --&gt;|"3. Transitland Key"| TL
+  Creds --&gt;|"4. Fallback"| Demo
+                </pre>
+              </div>
+            </div>
+
+            <div class="mermaid-card" id="diagram-module-dependencies">
+              <div class="mermaid-head">
+                <div>
+                  <h3>Live TypeScript Module Dependency Graph</h3>
+                  <p>Auto-generated from live TypeScript imports across 19 runtime modules in src/ and worker/src/</p>
+                </div>
+                <span class="autodoc-badge">Auto-generated</span>
+              </div>
+              <div class="mermaid-body">
+                <pre class="mermaid mermaid-wide">
+flowchart LR
+  subgraph layer_ui["UI &amp; Views (src/)"]
+    m_src_App["App.tsx"]
+    m_src_components_DepartureBoard["DepartureBoard.tsx"]
+    m_src_components_EvenG2HudSimulator["EvenG2HudSimulator.tsx"]
+    m_src_components_EvenG2WidgetPreview["EvenG2WidgetPreview.tsx"]
+    m_src_components_NjtAccountPanel["NjtAccountPanel.tsx"]
+    m_src_components_PayloadInspectorView["PayloadInspectorView.tsx"]
+    m_src_components_SetupGuideView["SetupGuideView.tsx"]
+    m_src_components_StationSidebar["StationSidebar.tsx"]
+  end
+  subgraph layer_lib["Core Services &amp; Bridges (src/lib/)"]
+    m_src_lib_clientTransitService["clientTransitService.ts"]
+    m_src_lib_evenG2Hud["evenG2Hud.ts"]
+    m_src_lib_evenG2Widget["evenG2Widget.ts"]
+    m_src_lib_evenHubBridge["evenHubBridge.ts"]
+    m_src_lib_locationService["locationService.ts"]
+    m_src_lib_storage["storage.ts"]
+    m_src_lib_widgetSync["widgetSync.ts"]
+  end
+  subgraph layer_data["Transit Data &amp; Demo Engine"]
+    m_src_data_njtStationCoords["njtStationCoords.ts"]
+    m_src_data_njtStations["njtStations.ts"]
+    m_src_server_njtDemoEngine["njtDemoEngine.ts"]
+  end
+  subgraph layer_worker["Cloudflare Worker (worker/src/)"]
+    m_worker_src_index["worker/index.ts"]
+  end
+
+  m_src_App --&gt; m_src_components_DepartureBoard
+  m_src_App --&gt; m_src_components_EvenG2HudSimulator
+  m_src_App --&gt; m_src_components_EvenG2WidgetPreview
+  m_src_App --&gt; m_src_components_PayloadInspectorView
+  m_src_App --&gt; m_src_components_SetupGuideView
+  m_src_App --&gt; m_src_components_StationSidebar
+  m_src_App --&gt; m_src_data_njtStationCoords
+  m_src_App --&gt; m_src_data_njtStations
+  m_src_App --&gt; m_src_lib_clientTransitService
+  m_src_App --&gt; m_src_lib_evenG2Hud
+  m_src_App --&gt; m_src_lib_evenG2Widget
+  m_src_App --&gt; m_src_lib_evenHubBridge
+  m_src_App --&gt; m_src_lib_locationService
+  m_src_App --&gt; m_src_lib_storage
+  m_src_App --&gt; m_src_lib_widgetSync
+  m_src_components_DepartureBoard --&gt; m_src_data_njtStations
+  m_src_components_EvenG2HudSimulator --&gt; m_src_lib_evenG2Hud
+  m_src_components_EvenG2WidgetPreview --&gt; m_src_data_njtStationCoords
+  m_src_components_EvenG2WidgetPreview --&gt; m_src_data_njtStations
+  m_src_components_EvenG2WidgetPreview --&gt; m_src_lib_evenG2Widget
+  m_src_components_NjtAccountPanel --&gt; m_src_lib_clientTransitService
+  m_src_components_NjtAccountPanel --&gt; m_src_lib_evenHubBridge
+  m_src_components_PayloadInspectorView --&gt; m_src_lib_evenG2Hud
+  m_src_components_SetupGuideView --&gt; m_src_components_NjtAccountPanel
+  m_src_components_StationSidebar --&gt; m_src_data_njtStationCoords
+  m_src_components_StationSidebar --&gt; m_src_data_njtStations
+  m_src_data_njtStationCoords --&gt; m_src_data_njtStations
+  m_src_lib_clientTransitService --&gt; m_src_data_njtStations
+  m_src_lib_clientTransitService --&gt; m_src_lib_evenHubBridge
+  m_src_lib_clientTransitService --&gt; m_src_lib_widgetSync
+  m_src_lib_clientTransitService --&gt; m_src_server_njtDemoEngine
+  m_src_lib_evenG2Widget --&gt; m_src_data_njtStationCoords
+  m_src_lib_evenG2Widget --&gt; m_src_data_njtStations
+  m_src_lib_locationService --&gt; m_src_data_njtStationCoords
+  m_src_lib_locationService --&gt; m_src_lib_evenHubBridge
+  m_src_lib_storage --&gt; m_src_data_njtStations
+  m_src_lib_widgetSync --&gt; m_src_lib_evenG2Widget
+  m_src_lib_widgetSync --&gt; m_src_lib_evenHubBridge
+  m_src_server_njtDemoEngine --&gt; m_src_data_njtStations
+  m_worker_src_index --&gt; m_src_data_njtStationCoords
+  m_worker_src_index --&gt; m_src_data_njtStations
+  m_worker_src_index --&gt; m_src_lib_evenG2Widget
+  m_worker_src_index --&gt; m_src_server_njtDemoEngine
+                </pre>
+              </div>
+            </div>
+
+            <div class="mermaid-card" id="diagram-ci-pipeline">
+              <div class="mermaid-head">
+                <div>
+                  <h3>CI/CD &amp; Auto-Documentation Pipeline</h3>
+                  <p>Derived from 3 GitHub Actions workflows in .github/workflows/</p>
+                </div>
+                <span class="autodoc-badge">Auto-generated</span>
+              </div>
+              <div class="mermaid-body">
+                <pre class="mermaid">
+flowchart LR
+  Push["Git Push / PR / Tag"] --&gt; Gate{"Changed Paths &amp; Branch"}
+  Gate --&gt;|"push, workflow_dispatch"| wf_0["Deploy Cloudflare Worker Proxy\n(deploy-worker.yml)"]
+  wf_0 --&gt; OutWorker["Cloudflare Workers\nnjt-sight-proxy.workers.dev"]
+  Gate --&gt;|"push, workflow_dispatch"| wf_1["Build &amp; Release Even Hub Package\n(release-evenhub.yml)"]
+  wf_1 --&gt; OutEhpk["njt-sight-v1.0.7.ehpk\nGitHub Release &amp; Artifact"]
+  Gate --&gt;|"push, pull_request, workflow_dispatch"| wf_2["Update Mermaid Docs &amp; Deploy Pages\n(update-docs.yml)"]
+  wf_2 --&gt; OutPages["Auto-Synced Mermaid Docs\nGitHub Pages (/docs)"]
                 </pre>
               </div>
             </div>
           </div>
+<!-- AUTODOC:END id="mermaid-diagrams" -->
+
+          <!-- Auto-Discovered API Endpoints & Widget Metadata -->
+          <!-- AUTODOC:START id="api-endpoints" -->
+          <div class="table-wrap" style="margin-bottom: 24px">
+            <table>
+              <thead>
+                <tr>
+                  <th>Method</th>
+                  <th>Endpoint</th>
+                  <th>Runtime</th>
+                  <th>Purpose</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code class="mono">GET</code></td>
+                  <td><code class="mono">/</code></td>
+                  <td>Cloudflare Worker</td>
+                  <td>Health check &amp; configured provider/environment status</td>
+                </tr>
+                <tr>
+                  <td><code class="mono">GET</code></td>
+                  <td><code class="mono">/api/njtransit/status</code></td>
+                  <td>Cloudflare Worker · Local Express</td>
+                  <td>Reports proxy reachability, provider mode, and cache TTL</td>
+                </tr>
+                <tr>
+                  <td><code class="mono">POST</code></td>
+                  <td><code class="mono">/api/njtransit/connect</code></td>
+                  <td>Cloudflare Worker · Local Express</td>
+                  <td>Authenticates NJ Transit or Transitland credentials and seals AES-256-GCM Bearer token (24h or 30d)</td>
+                </tr>
+                <tr>
+                  <td><code class="mono">POST</code></td>
+                  <td><code class="mono">/api/njtransit/disconnect</code></td>
+                  <td>Cloudflare Worker · Local Express</td>
+                  <td>Clears active transit session</td>
+                </tr>
+                <tr>
+                  <td><code class="mono">GET</code></td>
+                  <td><code class="mono">/api/njtransit/departures</code></td>
+                  <td>Cloudflare Worker · Local Express</td>
+                  <td>Fetches cached live/demo departures for a station and optional rail line filter</td>
+                </tr>
+                <tr>
+                  <td><code class="mono">GET</code></td>
+                  <td><code class="mono">/api/njtransit/widget</code></td>
+                  <td>Cloudflare Worker · Local Express</td>
+                  <td>Even G2 Dashboard Widget payload (nearest station by lat/lng or pinned stop, next train per line)</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="autodoc-footnote">
+            Dashboard Widget manifest (<code>public/widget/manifest.json</code>): polls every
+            <strong>60s</strong> · Card
+            <code>352×288</code> (5 containers) ·
+            Expanded <code>576×288</code> (8 containers) ·
+            13 bound fields · storage keys:
+            <code>njtsight_widget_mode, njtsight_widget_station, njtsight_widget_lat, njtsight_widget_lng, njtsight_widget_auth</code>.
+          </p>
+<!-- AUTODOC:END id="api-endpoints" -->
 
           <!-- Deploy Cloudflare Worker & Build From Source Commands -->
           <div class="bento-grid">

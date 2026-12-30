@@ -1,0 +1,502 @@
+{
+  "schemaVersion": 1,
+  "app": {
+    "packageId": "com.njtsight.app",
+    "name": "NJT Sight",
+    "version": "1.0.7",
+    "minAppVersion": "2.5.0",
+    "minSdkVersion": "0.0.16",
+    "permissions": [
+      {
+        "name": "network",
+        "desc": "Fetches live NJ Transit rail departure times, track numbers, and schedules from the NJT Sight proxy or Transitland.",
+        "whitelist": [
+          "https://transit.land",
+          "https://njt-sight-proxy.vatave.workers.dev"
+        ]
+      },
+      {
+        "name": "location",
+        "desc": "Finds the nearest NJ Transit rail station on-device to automatically show departures for your current stop."
+      }
+    ]
+  },
+  "sdkVersion": "^0.0.16",
+  "transit": {
+    "stationCount": 158,
+    "lineCount": 9,
+    "hubCount": 10,
+    "defaultFavoriteCount": 8,
+    "lines": [
+      {
+        "id": "NEC",
+        "hudCode": "NEC",
+        "name": "Northeast Corridor"
+      },
+      {
+        "id": "NJCL",
+        "hudCode": "NJCL",
+        "name": "North Jersey Coast Line"
+      },
+      {
+        "id": "ME",
+        "hudCode": "M&E",
+        "name": "Morris & Essex Lines"
+      },
+      {
+        "id": "MOBO",
+        "hudCode": "MOBO",
+        "name": "Montclair-Boonton Line"
+      },
+      {
+        "id": "RVL",
+        "hudCode": "RVL",
+        "name": "Raritan Valley Line"
+      },
+      {
+        "id": "MBPJ",
+        "hudCode": "MBPJ",
+        "name": "Main/Bergen & Port Jervis"
+      },
+      {
+        "id": "PVL",
+        "hudCode": "PVL",
+        "name": "Pascack Valley Line"
+      },
+      {
+        "id": "ACRL",
+        "hudCode": "ACRL",
+        "name": "Atlantic City Rail Line"
+      },
+      {
+        "id": "PRN",
+        "hudCode": "DINKY",
+        "name": "Princeton Branch (Dinky)"
+      }
+    ]
+  },
+  "hud": {
+    "width": 576,
+    "height": 288,
+    "lineHeightPx": 27,
+    "containerCount": 7,
+    "containers": [
+      {
+        "id": 1,
+        "name": "njt-station",
+        "x": 0,
+        "y": 0,
+        "width": 422,
+        "height": 46,
+        "isEventCapture": false
+      },
+      {
+        "id": 2,
+        "name": "njt-clock",
+        "x": 428,
+        "y": 0,
+        "width": 148,
+        "height": 46,
+        "isEventCapture": false
+      },
+      {
+        "id": 3,
+        "name": "njt-dest",
+        "x": 0,
+        "y": 52,
+        "width": 226,
+        "height": 184,
+        "isEventCapture": true
+      },
+      {
+        "id": 4,
+        "name": "njt-track",
+        "x": 230,
+        "y": 52,
+        "width": 88,
+        "height": 184,
+        "isEventCapture": false
+      },
+      {
+        "id": 5,
+        "name": "njt-eta",
+        "x": 322,
+        "y": 52,
+        "width": 92,
+        "height": 184,
+        "isEventCapture": false
+      },
+      {
+        "id": 6,
+        "name": "njt-status",
+        "x": 418,
+        "y": 52,
+        "width": 158,
+        "height": 184,
+        "isEventCapture": false
+      },
+      {
+        "id": 7,
+        "name": "njt-footer",
+        "x": 0,
+        "y": 242,
+        "width": 576,
+        "height": 46,
+        "isEventCapture": false
+      }
+    ]
+  },
+  "widget": {
+    "enabled": true,
+    "pollIntervalSeconds": 60,
+    "endpoint": "https://njt-sight-proxy.vatave.workers.dev/api/njtransit/widget",
+    "storageKeys": [
+      "njtsight_widget_mode",
+      "njtsight_widget_station",
+      "njtsight_widget_lat",
+      "njtsight_widget_lng",
+      "njtsight_widget_auth"
+    ],
+    "bindingCount": 13,
+    "card": {
+      "width": 352,
+      "height": 288,
+      "containerCount": 5,
+      "containers": [
+        "card_hdr",
+        "card_line",
+        "card_dest",
+        "card_eta",
+        "card_ftr"
+      ]
+    },
+    "expanded": {
+      "width": 576,
+      "height": 288,
+      "containerCount": 8,
+      "containers": [
+        "exp_hdr",
+        "exp_clock",
+        "exp_line",
+        "exp_dest",
+        "exp_trk",
+        "exp_eta",
+        "exp_status",
+        "exp_ftr"
+      ]
+    }
+  },
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/",
+      "runtimes": [
+        "Cloudflare Worker"
+      ],
+      "purpose": "Health check & configured provider/environment status"
+    },
+    {
+      "method": "GET",
+      "path": "/api/njtransit/status",
+      "runtimes": [
+        "Cloudflare Worker",
+        "Local Express"
+      ],
+      "purpose": "Reports proxy reachability, provider mode, and cache TTL"
+    },
+    {
+      "method": "POST",
+      "path": "/api/njtransit/connect",
+      "runtimes": [
+        "Cloudflare Worker",
+        "Local Express"
+      ],
+      "purpose": "Authenticates NJ Transit or Transitland credentials and seals AES-256-GCM Bearer token (24h or 30d)"
+    },
+    {
+      "method": "POST",
+      "path": "/api/njtransit/disconnect",
+      "runtimes": [
+        "Cloudflare Worker",
+        "Local Express"
+      ],
+      "purpose": "Clears active transit session"
+    },
+    {
+      "method": "GET",
+      "path": "/api/njtransit/departures",
+      "runtimes": [
+        "Cloudflare Worker",
+        "Local Express"
+      ],
+      "purpose": "Fetches cached live/demo departures for a station and optional rail line filter"
+    },
+    {
+      "method": "GET",
+      "path": "/api/njtransit/widget",
+      "runtimes": [
+        "Cloudflare Worker",
+        "Local Express"
+      ],
+      "purpose": "Even G2 Dashboard Widget payload (nearest station by lat/lng or pinned stop, next train per line)"
+    }
+  ],
+  "upstreamHosts": [
+    "raildata.njtransit.com",
+    "testraildata.njtransit.com",
+    "transit.land"
+  ],
+  "modules": [
+    {
+      "id": "m_src_App",
+      "filePath": "src/App.tsx",
+      "label": "App.tsx",
+      "layer": "ui",
+      "imports": [
+        "src/components/DepartureBoard.tsx",
+        "src/components/EvenG2HudSimulator.tsx",
+        "src/components/EvenG2WidgetPreview.tsx",
+        "src/components/PayloadInspectorView.tsx",
+        "src/components/SetupGuideView.tsx",
+        "src/components/StationSidebar.tsx",
+        "src/data/njtStationCoords.ts",
+        "src/data/njtStations.ts",
+        "src/lib/clientTransitService.ts",
+        "src/lib/evenG2Hud.ts",
+        "src/lib/evenG2Widget.ts",
+        "src/lib/evenHubBridge.ts",
+        "src/lib/locationService.ts",
+        "src/lib/storage.ts",
+        "src/lib/widgetSync.ts"
+      ]
+    },
+    {
+      "id": "m_src_components_DepartureBoard",
+      "filePath": "src/components/DepartureBoard.tsx",
+      "label": "DepartureBoard.tsx",
+      "layer": "ui",
+      "imports": [
+        "src/data/njtStations.ts"
+      ]
+    },
+    {
+      "id": "m_src_components_EvenG2HudSimulator",
+      "filePath": "src/components/EvenG2HudSimulator.tsx",
+      "label": "EvenG2HudSimulator.tsx",
+      "layer": "ui",
+      "imports": [
+        "src/lib/evenG2Hud.ts"
+      ]
+    },
+    {
+      "id": "m_src_components_EvenG2WidgetPreview",
+      "filePath": "src/components/EvenG2WidgetPreview.tsx",
+      "label": "EvenG2WidgetPreview.tsx",
+      "layer": "ui",
+      "imports": [
+        "src/data/njtStationCoords.ts",
+        "src/data/njtStations.ts",
+        "src/lib/evenG2Widget.ts"
+      ]
+    },
+    {
+      "id": "m_src_components_NjtAccountPanel",
+      "filePath": "src/components/NjtAccountPanel.tsx",
+      "label": "NjtAccountPanel.tsx",
+      "layer": "ui",
+      "imports": [
+        "src/lib/clientTransitService.ts",
+        "src/lib/evenHubBridge.ts"
+      ]
+    },
+    {
+      "id": "m_src_components_PayloadInspectorView",
+      "filePath": "src/components/PayloadInspectorView.tsx",
+      "label": "PayloadInspectorView.tsx",
+      "layer": "ui",
+      "imports": [
+        "src/lib/evenG2Hud.ts"
+      ]
+    },
+    {
+      "id": "m_src_components_SetupGuideView",
+      "filePath": "src/components/SetupGuideView.tsx",
+      "label": "SetupGuideView.tsx",
+      "layer": "ui",
+      "imports": [
+        "src/components/NjtAccountPanel.tsx"
+      ]
+    },
+    {
+      "id": "m_src_components_StationSidebar",
+      "filePath": "src/components/StationSidebar.tsx",
+      "label": "StationSidebar.tsx",
+      "layer": "ui",
+      "imports": [
+        "src/data/njtStationCoords.ts",
+        "src/data/njtStations.ts"
+      ]
+    },
+    {
+      "id": "m_src_data_njtStationCoords",
+      "filePath": "src/data/njtStationCoords.ts",
+      "label": "njtStationCoords.ts",
+      "layer": "data",
+      "imports": [
+        "src/data/njtStations.ts"
+      ]
+    },
+    {
+      "id": "m_src_data_njtStations",
+      "filePath": "src/data/njtStations.ts",
+      "label": "njtStations.ts",
+      "layer": "data",
+      "imports": []
+    },
+    {
+      "id": "m_src_lib_clientTransitService",
+      "filePath": "src/lib/clientTransitService.ts",
+      "label": "clientTransitService.ts",
+      "layer": "lib",
+      "imports": [
+        "src/data/njtStations.ts",
+        "src/lib/evenHubBridge.ts",
+        "src/lib/widgetSync.ts",
+        "src/server/njtDemoEngine.ts"
+      ]
+    },
+    {
+      "id": "m_src_lib_evenG2Hud",
+      "filePath": "src/lib/evenG2Hud.ts",
+      "label": "evenG2Hud.ts",
+      "layer": "lib",
+      "imports": []
+    },
+    {
+      "id": "m_src_lib_evenG2Widget",
+      "filePath": "src/lib/evenG2Widget.ts",
+      "label": "evenG2Widget.ts",
+      "layer": "lib",
+      "imports": [
+        "src/data/njtStationCoords.ts",
+        "src/data/njtStations.ts"
+      ]
+    },
+    {
+      "id": "m_src_lib_evenHubBridge",
+      "filePath": "src/lib/evenHubBridge.ts",
+      "label": "evenHubBridge.ts",
+      "layer": "lib",
+      "imports": []
+    },
+    {
+      "id": "m_src_lib_locationService",
+      "filePath": "src/lib/locationService.ts",
+      "label": "locationService.ts",
+      "layer": "lib",
+      "imports": [
+        "src/data/njtStationCoords.ts",
+        "src/lib/evenHubBridge.ts"
+      ]
+    },
+    {
+      "id": "m_src_lib_storage",
+      "filePath": "src/lib/storage.ts",
+      "label": "storage.ts",
+      "layer": "lib",
+      "imports": [
+        "src/data/njtStations.ts"
+      ]
+    },
+    {
+      "id": "m_src_lib_widgetSync",
+      "filePath": "src/lib/widgetSync.ts",
+      "label": "widgetSync.ts",
+      "layer": "lib",
+      "imports": [
+        "src/lib/evenG2Widget.ts",
+        "src/lib/evenHubBridge.ts"
+      ]
+    },
+    {
+      "id": "m_src_server_njtDemoEngine",
+      "filePath": "src/server/njtDemoEngine.ts",
+      "label": "njtDemoEngine.ts",
+      "layer": "data",
+      "imports": [
+        "src/data/njtStations.ts"
+      ]
+    },
+    {
+      "id": "m_worker_src_index",
+      "filePath": "worker/src/index.ts",
+      "label": "worker/index.ts",
+      "layer": "worker",
+      "imports": [
+        "src/data/njtStationCoords.ts",
+        "src/data/njtStations.ts",
+        "src/lib/evenG2Widget.ts",
+        "src/server/njtDemoEngine.ts"
+      ]
+    }
+  ],
+  "workflows": [
+    {
+      "file": "deploy-worker.yml",
+      "name": "Deploy Cloudflare Worker Proxy",
+      "triggers": [
+        "push",
+        "workflow_dispatch"
+      ]
+    },
+    {
+      "file": "release-evenhub.yml",
+      "name": "Build & Release Even Hub Package",
+      "triggers": [
+        "push",
+        "workflow_dispatch"
+      ]
+    },
+    {
+      "file": "update-docs.yml",
+      "name": "Update Mermaid Docs & Deploy Pages",
+      "triggers": [
+        "push",
+        "pull_request",
+        "workflow_dispatch"
+      ]
+    }
+  ],
+  "diagrams": [
+    {
+      "id": "system-architecture",
+      "title": "System Architecture",
+      "subtitle": "Even App WebView ↔ Even Hub SDK ↔ Even G2 HUD + Dashboard Widget (158 stations, 5 API routes)",
+      "mermaid": "flowchart LR\n  subgraph Phone[\"Even App WebView (Phone / .ehpk)\"]\n    UI[\"React Companion UI\\n1:1 Preview & 158-Station Directory\"]\n    GPS[\"Location Service\\nHaversine over 158 NJT Stations\"]\n    Store[\"Even App Private Storage\\nEncrypted Session, Proxy URL & Widget Keys\"]\n    HUD[\"HUD Frame Builder\\n7 Framed LVGL Containers\"]\n    Bridge[\"EvenHubBridgeClient\\n@evenrealities/even_hub_sdk\"]\n    Transit[\"Client Transit Service\\nStandalone or Proxy\"]\n    WidgetSync[\"Widget Sync & Manifest\\n60s Background Poll\"]\n  end\n\n  subgraph Glasses[\"Even Realities G2\"]\n    LVGL[\"576x288 Waveguide HUD\\n4-bit Monochrome Green\"]\n    Input[\"Rear Temple TouchBars & R1 Ring\"]\n    DashWidget[\"G2 Dashboard Widget\\nCard 352x288 (5 boxes)\\nExpanded 576x288 (8 boxes)\"]\n  end\n\n  subgraph Feeds[\"Transit Data Sources\"]\n    Demo[\"Local Demo Engine\"]\n    TL[\"Transitland v2 REST\\nPublished NJT GTFS\"]\n    Proxy[\"Cloudflare Worker Proxy\\n5 API Routes ($0/mo Free Tier)\"]\n    NJT[\"NJ Transit RailData\\nLive Delays & Tracks\"]\n  end\n\n  UI --> HUD --> Bridge\n  GPS --> UI\n  Store <--> Transit\n  UI <--> Transit\n  Bridge <-->|\"Flutter Bridge to BLE\"| LVGL\n  Input -->|\"onEvenHubEvent\"| Bridge\n  Bridge -->|\"Gesture Actions\"| UI\n  Transit --> Demo\n  Transit -->|\"Direct HTTPS\"| TL\n  Transit -.->|\"CORS-Safe HTTPS + Bearer\"| Proxy\n  Proxy -.->|\"AES-GCM Token or Secrets\"| NJT\n  UI --> WidgetSync\n  WidgetSync --> Store\n  Store -.->|\"GET /api/njtransit/widget\"| Proxy\n  Proxy -.->|\"Card & Expanded Bindings\"| DashWidget"
+    },
+    {
+      "id": "runtime-sequence",
+      "title": "Launch, GPS, Silent Refresh & Dashboard Widget Sequence",
+      "subtitle": "End-to-end session restore, 60s background widget polling, and flicker-free HUD updates",
+      "mermaid": "sequenceDiagram\n  autonumber\n  participant User as Commuter\n  participant App as NJT Sight WebView\n  participant SDK as Even Hub SDK\n  participant G2 as Even G2 Glasses\n  participant Worker as Cloudflare Worker\n  participant NJT as NJ Transit RailData\n\n  User->>App: Open NJT Sight in Even App\n  App->>SDK: waitForEvenAppBridge()\n  par Restore Session\n    App->>SDK: getLocalStorage(\"njtsight_njt_session\" / proxy URL)\n    SDK-->>App: Sealed AES-GCM token (24h or 30d)\n  and Nearest Station\n    App->>SDK: getAppLocation(Medium)\n    SDK-->>App: Phone GPS (lat, lng)\n    App->>App: Haversine match across 158 stations\n  end\n\n  App->>Worker: GET /api/njtransit/departures (Bearer token)\n  alt Daily 24h NJT token expired (30d opt-in active)\n    Worker->>NJT: POST /getToken (silent re-auth)\n    NJT-->>Worker: Fresh 24h UserToken\n    Worker->>Worker: Re-seal AES-GCM token (keeps 30d cap)\n  end\n  Worker->>NJT: POST /getTrainSchedule19Rec (25s cache)\n  NJT-->>Worker: Live departures, delays & track numbers\n  Worker-->>App: Departures JSON (+ X-Refreshed-Session-Token)\n  App->>SDK: createStartUpPageContainer(7 framed boxes)\n  SDK->>G2: Render 576x288 HUD\n\n  loop Refresh & Clock Tick\n    App->>SDK: textContainerUpgrade(changed boxes only)\n    SDK->>G2: Flicker-free partial update\n  end\n\n  loop Background Dashboard Widget (60s via widget/manifest.json)\n    App->>SDK: Sync nearest station, lat/lng & Bearer auth to localStorage\n    SDK->>Worker: GET /api/njtransit/widget?mode=nearest&lat&lng&station\n    Worker-->>SDK: Next train per line (Card 352x288 + Expanded 576x288)\n    SDK->>G2: Update Dashboard Card & Expanded views\n  end\n\n  User->>G2: Swipe rear temple TouchBar or R1 Ring\n  G2-->>SDK: onEvenHubEvent(SCROLL_BOTTOM_EVENT)\n  SDK-->>App: Switch favorite (locks manual override)\n  App->>Worker: Fetch departures for next favorite\n  App->>SDK: textContainerUpgrade(updated columns)"
+    },
+    {
+      "id": "data-provider-routing",
+      "title": "Data Provider & Endpoint Routing",
+      "subtitle": "Live routing across 5 API routes: Standalone phone mode vs. $0/month Cloudflare Worker",
+      "mermaid": "flowchart TD\n  Start[\"Transit Data Request\"] --> Surface{\"Surface\"}\n  Surface -->|\"Full G2 HUD App\"| Mode{\"Proxy Configured?\"}\n  Surface -->|\"G2 Dashboard Widget\\n(GET /api/njtransit/widget)\"| WidgetRes{\"mode = nearest\\n& lat/lng present?\"}\n  WidgetRes -->|\"Yes\"| Nearest[\"Resolve Nearest Station\\nvia Haversine (158 Stops)\"]\n  WidgetRes -->|\"No\"| PinFallback[\"Use Synced/Pinned Station\\n(Fallback: NY Penn)\"]\n  Nearest --> PerLine[\"Select Next Train Per Line\\n(Card 352x288 & Expanded 576x288)\"]\n  PinFallback --> PerLine\n  PerLine --> Creds\n  Mode -->|\"No (Standalone .ehpk)\"| Key{\"Transitland Key\\nConnected?\"}\n  Key -->|\"Yes\"| TL[\"Transitland v2 REST API\\nf-dr5-nj~transit~rail\\nPublished NJT GTFS Schedules\"]\n  Key -->|\"No\"| Demo[\"Local NJT Demo Engine\\nSimulated Schedules\"]\n\n  Mode -->|\"Yes (Cloudflare Worker\\nworker/src/index.ts)\"| Creds{\"Auth & Secrets Priority\"}\n  Creds -->|\"1. User Bearer Token\\n(AES-256-GCM 24h or 30d)\"| NJT[\"NJ Transit DepartureVision\\nLive Delays, Boarding & Tracks\"]\n  Creds -->|\"2. Worker Secrets\\n(NJT_USERNAME / PASSWORD)\"| NJT\n  Creds -->|\"3. Transitland Key\"| TL\n  Creds -->|\"4. Fallback\"| Demo"
+    },
+    {
+      "id": "module-dependencies",
+      "title": "Live TypeScript Module Dependency Graph",
+      "subtitle": "Auto-generated from live TypeScript imports across 19 runtime modules in src/ and worker/src/",
+      "mermaid": "flowchart LR\n  subgraph layer_ui[\"UI & Views (src/)\"]\n    m_src_App[\"App.tsx\"]\n    m_src_components_DepartureBoard[\"DepartureBoard.tsx\"]\n    m_src_components_EvenG2HudSimulator[\"EvenG2HudSimulator.tsx\"]\n    m_src_components_EvenG2WidgetPreview[\"EvenG2WidgetPreview.tsx\"]\n    m_src_components_NjtAccountPanel[\"NjtAccountPanel.tsx\"]\n    m_src_components_PayloadInspectorView[\"PayloadInspectorView.tsx\"]\n    m_src_components_SetupGuideView[\"SetupGuideView.tsx\"]\n    m_src_components_StationSidebar[\"StationSidebar.tsx\"]\n  end\n  subgraph layer_lib[\"Core Services & Bridges (src/lib/)\"]\n    m_src_lib_clientTransitService[\"clientTransitService.ts\"]\n    m_src_lib_evenG2Hud[\"evenG2Hud.ts\"]\n    m_src_lib_evenG2Widget[\"evenG2Widget.ts\"]\n    m_src_lib_evenHubBridge[\"evenHubBridge.ts\"]\n    m_src_lib_locationService[\"locationService.ts\"]\n    m_src_lib_storage[\"storage.ts\"]\n    m_src_lib_widgetSync[\"widgetSync.ts\"]\n  end\n  subgraph layer_data[\"Transit Data & Demo Engine\"]\n    m_src_data_njtStationCoords[\"njtStationCoords.ts\"]\n    m_src_data_njtStations[\"njtStations.ts\"]\n    m_src_server_njtDemoEngine[\"njtDemoEngine.ts\"]\n  end\n  subgraph layer_worker[\"Cloudflare Worker (worker/src/)\"]\n    m_worker_src_index[\"worker/index.ts\"]\n  end\n\n  m_src_App --> m_src_components_DepartureBoard\n  m_src_App --> m_src_components_EvenG2HudSimulator\n  m_src_App --> m_src_components_EvenG2WidgetPreview\n  m_src_App --> m_src_components_PayloadInspectorView\n  m_src_App --> m_src_components_SetupGuideView\n  m_src_App --> m_src_components_StationSidebar\n  m_src_App --> m_src_data_njtStationCoords\n  m_src_App --> m_src_data_njtStations\n  m_src_App --> m_src_lib_clientTransitService\n  m_src_App --> m_src_lib_evenG2Hud\n  m_src_App --> m_src_lib_evenG2Widget\n  m_src_App --> m_src_lib_evenHubBridge\n  m_src_App --> m_src_lib_locationService\n  m_src_App --> m_src_lib_storage\n  m_src_App --> m_src_lib_widgetSync\n  m_src_components_DepartureBoard --> m_src_data_njtStations\n  m_src_components_EvenG2HudSimulator --> m_src_lib_evenG2Hud\n  m_src_components_EvenG2WidgetPreview --> m_src_data_njtStationCoords\n  m_src_components_EvenG2WidgetPreview --> m_src_data_njtStations\n  m_src_components_EvenG2WidgetPreview --> m_src_lib_evenG2Widget\n  m_src_components_NjtAccountPanel --> m_src_lib_clientTransitService\n  m_src_components_NjtAccountPanel --> m_src_lib_evenHubBridge\n  m_src_components_PayloadInspectorView --> m_src_lib_evenG2Hud\n  m_src_components_SetupGuideView --> m_src_components_NjtAccountPanel\n  m_src_components_StationSidebar --> m_src_data_njtStationCoords\n  m_src_components_StationSidebar --> m_src_data_njtStations\n  m_src_data_njtStationCoords --> m_src_data_njtStations\n  m_src_lib_clientTransitService --> m_src_data_njtStations\n  m_src_lib_clientTransitService --> m_src_lib_evenHubBridge\n  m_src_lib_clientTransitService --> m_src_lib_widgetSync\n  m_src_lib_clientTransitService --> m_src_server_njtDemoEngine\n  m_src_lib_evenG2Widget --> m_src_data_njtStationCoords\n  m_src_lib_evenG2Widget --> m_src_data_njtStations\n  m_src_lib_locationService --> m_src_data_njtStationCoords\n  m_src_lib_locationService --> m_src_lib_evenHubBridge\n  m_src_lib_storage --> m_src_data_njtStations\n  m_src_lib_widgetSync --> m_src_lib_evenG2Widget\n  m_src_lib_widgetSync --> m_src_lib_evenHubBridge\n  m_src_server_njtDemoEngine --> m_src_data_njtStations\n  m_worker_src_index --> m_src_data_njtStationCoords\n  m_worker_src_index --> m_src_data_njtStations\n  m_worker_src_index --> m_src_lib_evenG2Widget\n  m_worker_src_index --> m_src_server_njtDemoEngine"
+    },
+    {
+      "id": "ci-pipeline",
+      "title": "CI/CD & Auto-Documentation Pipeline",
+      "subtitle": "Derived from 3 GitHub Actions workflows in .github/workflows/",
+      "mermaid": "flowchart LR\n  Push[\"Git Push / PR / Tag\"] --> Gate{\"Changed Paths & Branch\"}\n  Gate -->|\"push, workflow_dispatch\"| wf_0[\"Deploy Cloudflare Worker Proxy\\n(deploy-worker.yml)\"]\n  wf_0 --> OutWorker[\"Cloudflare Workers\\nnjt-sight-proxy.workers.dev\"]\n  Gate -->|\"push, workflow_dispatch\"| wf_1[\"Build & Release Even Hub Package\\n(release-evenhub.yml)\"]\n  wf_1 --> OutEhpk[\"njt-sight-v1.0.7.ehpk\\nGitHub Release & Artifact\"]\n  Gate -->|\"push, pull_request, workflow_dispatch\"| wf_2[\"Update Mermaid Docs & Deploy Pages\\n(update-docs.yml)\"]\n  wf_2 --> OutPages[\"Auto-Synced Mermaid Docs\\nGitHub Pages (/docs)\"]"
+    }
+  ]
+}
