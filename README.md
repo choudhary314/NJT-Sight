@@ -10,9 +10,9 @@ NJT Sight brings a clean, glanceable NJ Transit rail departure board—destinati
 
 ---
 
-## Even G2 Optical HUD Screenshots (`576 × 288 px`)
+## Even G2 Optical HUD Screenshots & Icon
 
-Ready-to-upload `576 × 288 px` PNG listing assets in [`docs/screenshots/`](./docs/screenshots/):
+Ready-to-upload Even Hub listing assets: `24 × 24 px` 8-bit grayscale app icon ([`docs/icon-24x24.png`](./docs/icon-24x24.png)) and `576 × 288 px` PNG HUD screenshots in [`docs/screenshots/`](./docs/screenshots/):
 
 | Through-the-Lens Platform POV (NY Penn) | 1:1 Optical Dark Waveguide (NY Penn) |
 | :---: | :---: |
