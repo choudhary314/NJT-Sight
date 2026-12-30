@@ -10,6 +10,24 @@ NJT Sight brings a clean, glanceable NJ Transit rail departure board—destinati
 
 ---
 
+## Even G2 Optical HUD Screenshots (`576 × 288 px`)
+
+Ready-to-upload `576 × 288 px` PNG listing assets in [`docs/screenshots/`](./docs/screenshots/):
+
+| Through-the-Lens Platform POV (NY Penn) | 1:1 Optical Dark Waveguide (NY Penn) |
+| :---: | :---: |
+| ![NY Penn Platform POV](docs/screenshots/01-ny-penn-platform-pov.png) | ![NY Penn Optical Dark](docs/screenshots/02-ny-penn-optical-dark.png) |
+
+| Nearest-Station GPS Match (Rahway) | Double-Tap Rail Line Filter (Secaucus · NEC) |
+| :---: | :---: |
+| ![Nearest Station Rahway](docs/screenshots/03-nearest-gps-rahway.png) | ![Secaucus NEC Filter](docs/screenshots/04-line-filter-secaucus-nec.png) |
+
+| Hoboken Terminal Multi-Line Hub |
+| :---: |
+| ![Hoboken Terminal Live](docs/screenshots/05-hoboken-terminal-live.png) |
+
+---
+
 ## What It Does
 
 - **Finds your closest station automatically:** Uses your phone's GPS on-device (your coordinates never leave your phone) to match you to the nearest of all **158 NJ Transit rail stations** across all **9 rail lines**. Pick another station manually anytime and NJT Sight respects your choice.
