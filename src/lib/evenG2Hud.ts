@@ -178,7 +178,7 @@ export function buildEvenG2HudFrame(params: {
     etaLines = ['IN', '----', '--', ''];
     statusLines = ['STATUS', '---------', 'SYNCING', ''];
   } else {
-    destLines = ['DESTINATION', '--------------', 'NO TRAINS', 'DOUBLE TAP', 'ALL LINES'];
+    destLines = ['DESTINATION', '--------------', 'NO TRAINS', 'HOLD: ALL', 'LINES'];
     trackLines = ['TRK', '----', '--', '', ''];
     etaLines = ['IN', '----', '--', '', ''];
     statusLines = ['STATUS', '---------', 'NONE', '', ''];
@@ -191,7 +191,7 @@ export function buildEvenG2HudFrame(params: {
 
   const footerLabel = gestureBanner
     ? gestureBanner.toUpperCase().slice(0, 38)
-    : `${favIndicator} | SWIPE: SWITCH | TAP: SYNC | ${sourceLabel}`;
+    : `${favIndicator} | SWIPE: FAV | TAP: SYNC | ${sourceLabel}`;
 
   // Firmware text brightness strictly 0..4
   const primaryColor = Math.max(1, Math.min(4, Math.round(brightnessLevel)));

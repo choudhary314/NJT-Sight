@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy Policy — NJT Sight</title>
+    <meta
+      name="description"
+      content="Privacy Policy for NJT Sight on Even Realities G2 smart glasses, covering location and network permissions."
+    />
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f8fafc;
+        --surface: #ffffff;
+        --border: #e2e8f0;
+        --text: #0f172a;
+        --muted: #475569;
+        --code-bg: #f1f5f9;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.65;
+        padding: 32px 16px 64px;
+      }
+      main {
+        max-width: 760px;
+        margin: 0 auto;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 32px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 28px;
+        letter-spacing: -0.02em;
+      }
+      h2 {
+        margin: 28px 0 10px;
+        font-size: 18px;
+        letter-spacing: -0.01em;
+      }
+      p,
+      li {
+        color: var(--muted);
+        font-size: 15px;
+      }
+      ul {
+        padding-left: 20px;
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 13px;
+        background: var(--code-bg);
+        color: var(--text);
+        padding: 2px 6px;
+        border-radius: 4px;
+      }
+      a {
+        color: #0f172a;
+        font-weight: 500;
+      }
+      .meta {
+        font-size: 13px;
+        color: #64748b;
+        margin-bottom: 24px;
+      }
+      .footer {
+        margin-top: 32px;
+        padding-top: 20px;
+        border-top: 1px solid var(--border);
+        font-size: 13px;
+        color: #64748b;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>NJT Sight Privacy Policy</h1>
+      <p class="meta">
+        Package ID: <code>com.njtsight.app</code> &middot; Effective Date: December 29, 2026 &middot;
+        Repository:
+        <a href="https://github.com/choudhary314/NJT-Sight">github.com/choudhary314/NJT-Sight</a>
+      </p>
+
+      <p>
+        <strong>NJT Sight</strong> displays NJ Transit rail departure boards on Even Realities G2
+        smart glasses. NJT Sight is designed with minimal data handling: no analytics, no
+        advertising, no user tracking, and no server-side database of user profiles or credentials.
+      </p>
+
+      <h2>1. Location Permission (<code>location</code>)</h2>
+      <ul>
+        <li>
+          <strong>Why it is requested:</strong> Used optionally to match you to the nearest of 158
+          NJ Transit rail stations when launching the app or tapping <em>Nearest</em>.
+        </li>
+        <li>
+          <strong>On-device only:</strong> Distance calculations run strictly on your phone against
+          a bundled static coordinate table of NJ Transit rail stations. Your GPS coordinates are
+          <strong>never</strong> sent to NJT Sight servers, Cloudflare Workers, Transitland, or any
+          third party, and are never stored persistently.
+        </li>
+        <li>
+          <strong>Optional:</strong> If you decline location permission, you can select any station
+          manually and pin favorites normally.
+        </li>
+      </ul>
+
+      <h2>2. Network Permission (<code>network</code>)</h2>
+      <p>
+        NJT Sight requests network access solely to fetch live NJ Transit train departures and
+        timetables from the domains declared in <code>app.json</code>:
+      </p>
+      <ul>
+        <li>
+          <code>https://njt-sight-proxy.vatave.workers.dev</code> — Operated by the NJT Sight
+          developer (source code published in the <code>worker/</code> directory of
+          <a href="https://github.com/choudhary314/NJT-Sight">github.com/choudhary314/NJT-Sight</a
+          >). This stateless Cloudflare Worker forwards authenticated requests to NJ Transit's
+          official RailData API (<code>raildata.njtransit.com</code>) because NJ Transit blocks
+          direct WebView requests via CORS. It has no database and does not log or retain user
+          credentials. When you sign in, your NJ Transit session token is encrypted with AES-256-GCM
+          and returned only to your phone's private per-app Even storage.
+        </li>
+        <li>
+          <code>https://transit.land</code> — Optional published timetable provider used only if you
+          choose to supply your own free Transitland API key in <em>Account &amp; Setup</em>.
+        </li>
+      </ul>
+
+      <h2>3. Local On-Device Storage</h2>
+      <ul>
+        <li>
+          <strong>Preferences:</strong> Selected station, pinned favorites, refresh interval, and
+          display preferences are saved locally on your phone so you are not re-prompted on launch.
+        </li>
+        <li>
+          <strong>Credentials &amp; Sessions:</strong> Optional encrypted NJ Transit session tokens
+          (24-hour or opt-in 30-day Stay Signed In) or personal Transitland API keys are stored only
+          inside the Even App's private per-app storage (<code>setLocalStorage</code>) and are wiped
+          immediately when you tap <em>Disconnect</em>.
+        </li>
+      </ul>
+
+      <h2>4. Contact &amp; Source Code</h2>
+      <p>
+        NJT Sight is open-source software maintained at
+        <a href="https://github.com/choudhary314/NJT-Sight"
+          >https://github.com/choudhary314/NJT-Sight</a
+        >. For privacy questions or support, please open an issue on the GitHub repository.
+      </p>
+
+      <div class="footer">
+        <a href="./index.html">&larr; Back to NJT Sight Showcase</a>
+      </div>
+    </main>
+  </body>
+</html>

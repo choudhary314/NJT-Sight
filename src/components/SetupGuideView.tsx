@@ -225,17 +225,17 @@ export function SetupGuideView({
                 </td>
               </tr>
               <tr className="h-[42px]">
-                <td className="py-2 pl-6 pr-3 font-medium text-slate-900">Double Tap</td>
+                <td className="py-2 pl-6 pr-3 font-medium text-slate-900">Long Press</td>
                 <td className="py-2 px-3 font-mono text-xs text-slate-600">L</td>
                 <td className="py-2 pl-3 pr-6 text-slate-600">
                   Cycle active rail line filter at multi-line hubs (NY Penn, Newark, Secaucus)
                 </td>
               </tr>
               <tr className="h-[42px]">
-                <td className="py-2 pl-6 pr-3 font-medium text-slate-900">Long Press</td>
-                <td className="py-2 px-3 font-mono text-xs text-slate-600">B</td>
+                <td className="py-2 pl-6 pr-3 font-medium text-slate-900">Double Tap</td>
+                <td className="py-2 px-3 font-mono text-xs text-slate-600">Esc</td>
                 <td className="py-2 pl-3 pr-6 text-slate-600">
-                  Step optical micro-LED brightness across 4 luminance levels
+                  Open native G2 system exit confirmation dialog and close WebView
                 </td>
               </tr>
             </tbody>

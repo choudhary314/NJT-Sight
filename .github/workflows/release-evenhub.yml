@@ -84,7 +84,7 @@ jobs:
             "
             MANIFEST_PATH="release-artifacts/app.packed.json"
           fi
-          npx --yes @evenrealities/evenhub-cli pack "$MANIFEST_PATH" dist -o "release-artifacts/njt-sight-v${APP_VERSION}.ehpk"
+          npx --yes @evenrealities/evenhub-cli pack "$MANIFEST_PATH" dist -o "release-artifacts/njt-sight-v${APP_VERSION}.ehpk" -c
           rm -f release-artifacts/app.packed.json
           cp "release-artifacts/njt-sight-v${APP_VERSION}.ehpk" "release-artifacts/njt-sight.ehpk"
           (cd release-artifacts && sha256sum "njt-sight-v${APP_VERSION}.ehpk" "njt-sight.ehpk" > SHA256SUMS.txt)

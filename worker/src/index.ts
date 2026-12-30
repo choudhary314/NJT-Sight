@@ -178,6 +178,13 @@ function isOriginAllowed(origin: string | null, env: WorkerEnv): string | null {
       return origin;
     }
     if (
+      parsed.protocol === 'even:' ||
+      parsed.protocol === 'evenhub:' ||
+      parsed.protocol === 'file:'
+    ) {
+      return origin;
+    }
+    if (
       parsed.protocol === 'https:' &&
       (parsed.hostname === 'evenrealities.com' ||
         parsed.hostname.endsWith('.evenrealities.com'))

@@ -4,6 +4,7 @@ import {
   Eye,
   Grid,
   Layers,
+  LogOut,
   RefreshCw,
   Sun,
 } from 'lucide-react';
@@ -30,6 +31,7 @@ interface EvenG2HudSimulatorProps {
   lensBackdrop: LensBackdropMode;
   bridgeState: BridgeConnectionState;
   onTriggerGesture: (gesture: G2GestureAction) => void;
+  onStepBrightness: () => void;
   onForcePushToGlasses: () => void;
   onToggleBackdrop: () => void;
 }
@@ -62,6 +64,7 @@ export function EvenG2HudSimulator({
   lensBackdrop,
   bridgeState,
   onTriggerGesture,
+  onStepBrightness,
   onForcePushToGlasses,
   onToggleBackdrop,
 }: EvenG2HudSimulatorProps) {
@@ -223,19 +226,27 @@ export function EvenG2HudSimulator({
               </button>
               <button
                 type="button"
-                onClick={() => onTriggerGesture('double_tap')}
-                className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900/90 px-3 py-2 text-xs font-medium text-slate-200 hover:border-slate-500 hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
-              >
-                <Layers className="h-3.5 w-3.5 text-slate-400" />
-                Double Tap: Cycle Line
-              </button>
-              <button
-                type="button"
                 onClick={() => onTriggerGesture('long_press')}
                 className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900/90 px-3 py-2 text-xs font-medium text-slate-200 hover:border-slate-500 hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
               >
+                <Layers className="h-3.5 w-3.5 text-slate-400" />
+                Hold: Cycle Line
+              </button>
+              <button
+                type="button"
+                onClick={() => onTriggerGesture('double_tap')}
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900/90 px-3 py-2 text-xs font-medium text-slate-200 hover:border-slate-500 hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
+              >
+                <LogOut className="h-3.5 w-3.5 text-slate-400" />
+                Double Tap: Exit
+              </button>
+              <button
+                type="button"
+                onClick={onStepBrightness}
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900/90 px-3 py-2 text-xs font-medium text-slate-200 hover:border-slate-500 hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
+              >
                 <Sun className="h-3.5 w-3.5 text-slate-400" />
-                Long Press: Brightness
+                Brightness {brightnessLevel}/4
               </button>
             </div>
           </div>

@@ -77,6 +77,26 @@ function formatClockTime(): string {
   });
 }
 
+const BLE_CALL_TIMEOUT_MS = 5000;
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      reject(new Error(`${label} timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        window.clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
 function toSdkTextObjects(containers: HudTextContainer[]): TextContainerProperty[] {
   return containers.map(
     (c) =>
@@ -113,6 +133,8 @@ export class EvenHubBridgeClient {
   private gestureListeners = new Set<(gesture: G2GestureAction) => void>();
   private stateListeners = new Set<(state: BridgeConnectionState) => void>();
   private dispatchListeners = new Set<(record: BridgeDispatchRecord) => void>();
+  private resumeListeners = new Set<() => void>();
+  private exiting = false;
 
   private state: BridgeConnectionState = {
     isEvenWebView: hasFlutterBridgeHandler(),
@@ -148,6 +170,20 @@ export class EvenHubBridgeClient {
 
     window.addEventListener('flutterInAppWebViewPlatformReady', handleNativeReady);
     window.addEventListener('evenAppBridgeReady', handleNativeReady);
+
+    // Recover cleanly when phone unlocks or Even App returns to foreground after being backgrounded
+    const handleVisibilityResume = () => {
+      if (this.exiting) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      this.notifyResumeListeners();
+      if (this.latestFrame && hasFlutterBridgeHandler()) {
+        void this.forcePushToGlasses(this.latestFrame);
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityResume);
+    }
+    window.addEventListener('pageshow', handleVisibilityResume);
 
     if (hasFlutterBridgeHandler()) {
       void this.ensureBridge();
@@ -197,6 +233,54 @@ export class EvenHubBridgeClient {
     return () => {
       this.gestureListeners.delete(onGesture);
     };
+  }
+
+  public subscribeLifecycleResume(listener: () => void): () => void {
+    this.resumeListeners.add(listener);
+    return () => {
+      this.resumeListeners.delete(listener);
+    };
+  }
+
+  private notifyResumeListeners(): void {
+    for (const listener of this.resumeListeners) {
+      listener();
+    }
+  }
+
+  /**
+   * Required by Even Hub review guidelines for root-page double-tap exit:
+   * calls bridge.shutDownPageContainer(1) to show the native system exit confirmation
+   * dialog and close the phone-side WebView cleanly when confirmed.
+   */
+  public async requestSystemExit(): Promise<boolean> {
+    const bridge = await this.ensureBridge();
+    if (!bridge) {
+      return false;
+    }
+    try {
+      this.exiting = true;
+      const ok = await withTimeout(
+        bridge.shutDownPageContainer(1),
+        BLE_CALL_TIMEOUT_MS,
+        'shutDownPageContainer(1)',
+      );
+      if (!ok) {
+        // User dismissed or host rejected exit dialog; remain active
+        this.exiting = false;
+      } else {
+        this.pageInitialized = false;
+        this.lastSentById.clear();
+        this.updateState({
+          pageInitialized: false,
+          lastStatus: 'Exit confirmation requested',
+        });
+      }
+      return ok;
+    } catch {
+      this.exiting = false;
+      return false;
+    }
   }
 
   public async getAppLocation(options?: {
@@ -328,9 +412,14 @@ export class EvenHubBridgeClient {
   }
 
   private handleNativeEvenHubEvent(event: EvenHubEvent): void {
-    // Foreground re-entry: re-push the latest HUD frame to ensure glasses stay in sync
+    // Lifecycle events: stay alive silently on background exit; re-sync HUD on foreground enter
     const sysType = event.sysEvent?.eventType;
+    if (sysType === OsEventTypeList.FOREGROUND_EXIT_EVENT) {
+      return;
+    }
     if (sysType === OsEventTypeList.FOREGROUND_ENTER_EVENT) {
+      this.exiting = false;
+      this.notifyResumeListeners();
       if (this.latestFrame) {
         void this.forcePushToGlasses(this.latestFrame);
       }
@@ -413,11 +502,15 @@ export class EvenHubBridgeClient {
     // 1. Initial startup page container creation (required before any upgrades)
     if (!this.pageInitialized) {
       try {
-        const result = await bridge.createStartUpPageContainer(
-          new CreateStartUpPageContainer({
-            containerTotalNum: textObject.length,
-            textObject,
-          }),
+        const result = await withTimeout(
+          bridge.createStartUpPageContainer(
+            new CreateStartUpPageContainer({
+              containerTotalNum: textObject.length,
+              textObject,
+            }),
+          ),
+          BLE_CALL_TIMEOUT_MS,
+          'createStartUpPageContainer',
         );
         const statusLabel = startUpResultLabel(result);
         const succeeded = result === StartUpPageCreateResult.success;
@@ -494,13 +587,17 @@ export class EvenHubBridgeClient {
     try {
       let allSucceeded = true;
       for (const container of changed) {
-        const ok = await bridge.textContainerUpgrade(
-          new TextContainerUpgrade({
-            containerID: container.containerID,
-            containerName: container.containerName,
-            content: container.content,
-            textColor: container.textColor,
-          }),
+        const ok = await withTimeout(
+          bridge.textContainerUpgrade(
+            new TextContainerUpgrade({
+              containerID: container.containerID,
+              containerName: container.containerName,
+              content: container.content,
+              textColor: container.textColor,
+            }),
+          ),
+          BLE_CALL_TIMEOUT_MS,
+          `textContainerUpgrade(${container.containerName})`,
         );
         if (!ok) {
           allSucceeded = false;
@@ -548,11 +645,15 @@ export class EvenHubBridgeClient {
     textObject: TextContainerProperty[],
   ): Promise<BridgeDispatchRecord> {
     try {
-      const ok = await bridge.rebuildPageContainer(
-        new RebuildPageContainer({
-          containerTotalNum: textObject.length,
-          textObject,
-        }),
+      const ok = await withTimeout(
+        bridge.rebuildPageContainer(
+          new RebuildPageContainer({
+            containerTotalNum: textObject.length,
+            textObject,
+          }),
+        ),
+        BLE_CALL_TIMEOUT_MS,
+        'rebuildPageContainer',
       );
       if (ok) {
         this.pageInitialized = true;

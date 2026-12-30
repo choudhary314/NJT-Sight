@@ -140,13 +140,18 @@ export default function App() {
     ) => {
       setLoading(true);
       setError(null);
+      const timeoutController = new AbortController();
+      const timeoutId = window.setTimeout(() => timeoutController.abort(), 10_000);
+      const onCallerAbort = () => timeoutController.abort();
+      signal?.addEventListener('abort', onCallerAbort, { once: true });
+
       try {
         const result = await loadStationDepartures({
           stationCode,
           lineFilter: selectedLine,
           sessionToken,
           backendAvailable,
-          signal,
+          signal: timeoutController.signal,
         });
         if (result.sessionExpired) {
           setNjtSession(null);
@@ -161,9 +166,15 @@ export default function App() {
         }
         setFeed(result.data);
       } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (signal?.aborted) return;
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          setError('Departure sync timed out. Tap to retry.');
+          return;
+        }
         setError(err instanceof Error ? err.message : 'Unable to load NJ Transit departures.');
       } finally {
+        window.clearTimeout(timeoutId);
+        signal?.removeEventListener('abort', onCallerAbort);
         if (!signal?.aborted) {
           setLoading(false);
         }
@@ -194,9 +205,20 @@ export default function App() {
       );
     }, prefs.refreshSeconds * 1000);
 
+    const unsubResume = evenHubBridge.subscribeLifecycleResume(() => {
+      setClockTick(new Date());
+      void fetchDepartures(
+        activeStation.code,
+        lineFilter,
+        token,
+        backendStatus.backendAvailable,
+      );
+    });
+
     return () => {
       controller.abort();
       window.clearInterval(intervalId);
+      unsubResume();
     };
   }, [
     backendStatus,
@@ -316,6 +338,17 @@ export default function App() {
       }
 
       if (gesture === 'double_tap') {
+        // Required by Even Hub review guidelines: root-page double-tap triggers
+        // native exit confirmation dialog via bridge.shutDownPageContainer(1).
+        if (evenHubBridge.isRunningInEvenHubWebView()) {
+          void evenHubBridge.requestSystemExit();
+        } else {
+          flashHudBanner('EXIT DIALOG (G2 SYSTEM)');
+        }
+        return;
+      }
+
+      if (gesture === 'long_press') {
         const availableLines = activeStation.lines;
         if (availableLines.length <= 1) {
           flashHudBanner(`${availableLines[0] ?? 'SINGLE'} LINE STATION`);
@@ -335,15 +368,6 @@ export default function App() {
             flashHudBanner(`FILTER: ${nextLine} LINE`);
           }
         }
-        return;
-      }
-
-      if (gesture === 'long_press') {
-        setPrefs((prev) => {
-          const nextBrightness = ((prev.brightnessLevel % 4) + 1) as 1 | 2 | 3 | 4;
-          flashHudBanner(`OPTICAL BRIGHTNESS ${nextBrightness}/4`);
-          return { ...prev, brightnessLevel: nextBrightness };
-        });
       }
     },
     [
@@ -356,6 +380,14 @@ export default function App() {
       flashHudBanner,
     ],
   );
+
+  const handleStepBrightness = useCallback(() => {
+    setPrefs((prev) => {
+      const nextBrightness = ((prev.brightnessLevel % 4) + 1) as 1 | 2 | 3 | 4;
+      flashHudBanner(`OPTICAL BRIGHTNESS ${nextBrightness}/4`);
+      return { ...prev, brightnessLevel: nextBrightness };
+    });
+  }, [flashHudBanner]);
 
   // Subscribe to physical Even G2 hardware temple/R1 events when in Even Hub WebView
   useEffect(() => {
@@ -385,14 +417,16 @@ export default function App() {
       } else if (event.key.toLowerCase() === 'r') {
         handleGesture('single_tap');
       } else if (event.key.toLowerCase() === 'l') {
-        handleGesture('double_tap');
-      } else if (event.key.toLowerCase() === 'b') {
         handleGesture('long_press');
+      } else if (event.key.toLowerCase() === 'b') {
+        handleStepBrightness();
+      } else if (event.key === 'Escape') {
+        handleGesture('double_tap');
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleGesture]);
+  }, [handleGesture, handleStepBrightness]);
 
   // Subscribe to Even Hub SDK connection state & dispatch events
   useEffect(() => {
@@ -594,6 +628,7 @@ export default function App() {
                 lensBackdrop={prefs.lensBackdrop}
                 bridgeState={bridgeState}
                 onTriggerGesture={handleGesture}
+                onStepBrightness={handleStepBrightness}
                 onForcePushToGlasses={() => {
                   void evenHubBridge.forcePushToGlasses(hudFrame);
                   flashHudBanner('PUSHED TO EVEN G2');

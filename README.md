@@ -65,8 +65,10 @@ On Even Realities G2 glasses, the **TouchBars** are built into the **rear temple
 | **Swipe Up / Back** | `ArrowUp` | Switch to previous favorite station |
 | **Swipe Down / Forward** | `ArrowDown` | Switch to next favorite station |
 | **Single Tap** | `R` | Refresh departures immediately |
-| **Double Tap** | `L` | Filter by rail line (`All` → `NEC` → `NJCL` → …) |
-| **Press & Hold** | `B` | Step display brightness (`Dim` → `Bright`) |
+| **Press & Hold** | `L` | Filter by rail line (`All` → `NEC` → `NJCL` → …) |
+| **Double Tap** | `Esc` | Open system exit confirmation (`shutDownPageContainer(1)`) |
+
+- **Privacy Policy:** [https://choudhary314.github.io/NJT-Sight/privacy.html](https://choudhary314.github.io/NJT-Sight/privacy.html)
 
 ---
 

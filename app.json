@@ -2,21 +2,23 @@
   "package_id": "com.njtsight.app",
   "edition": "202601",
   "name": "NJT Sight",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "min_app_version": "2.2.10",
   "min_sdk_version": "0.0.16",
   "entrypoint": "index.html",
+  "changelog": "Live NJ Transit departure boards with destination, track, countdown, and status on G2 glasses. Includes automatic nearest-station matching across 158 stops, hands-free favorite switching, line filtering on hold, and native double-tap exit confirmation.",
   "permissions": [
     {
       "name": "network",
-      "desc": "Fetches live NJ Transit rail departure times and stop schedules from Transitland.",
+      "desc": "Fetches live NJ Transit rail departure times, track numbers, and schedules from the NJT Sight proxy or Transitland.",
       "whitelist": [
-        "https://transit.land"
+        "https://transit.land",
+        "https://njt-sight-proxy.vatave.workers.dev"
       ]
     },
     {
       "name": "location",
-      "desc": "Finds the nearest NJ Transit rail station to automatically show departures for your current stop."
+      "desc": "Finds the nearest NJ Transit rail station on-device to automatically show departures for your current stop."
     }
   ],
   "supported_languages": [
