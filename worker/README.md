@@ -1,6 +1,6 @@
 # NJT Sight — Cloudflare Worker Proxy ($0/month)
 
-This lightweight Cloudflare Worker proxies **NJ Transit's live RailData API** (`raildata.njt.gov`) with strict CORS headers so your Even Realities G2 `.ehpk` package can display **real-time departures, delays, cancellations, and live NY Penn / Hoboken track numbers** with zero cold starts on Cloudflare's free tier (**100,000 requests/day**).
+This lightweight Cloudflare Worker proxies **NJ Transit's live RailData API** (`raildata.njtransit.com`) with strict CORS headers so your Even Realities G2 `.ehpk` package can display **real-time departures, delays, cancellations, and live NY Penn / Hoboken track numbers** with zero cold starts on Cloudflare's free tier (**100,000 requests/day**).
 
 Choose either **Public Multi-User Mode** (zero hardcoded NJT credentials—safe to share your `.ehpk` with everyone) or **Personal Zero-Login Mode** (just for yourself).
 

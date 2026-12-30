@@ -39,7 +39,7 @@ const CONNECT_RATE_WINDOW_MS = 5 * 60 * 1000;
 const CONNECT_RATE_MAX_ATTEMPTS = 12;
 
 // Strictly allowlisted upstream transit API hosts
-const NJT_PROD_BASE = 'https://raildata.njt.gov/api/TrainData';
+const NJT_PROD_BASE = 'https://raildata.njtransit.com/api/TrainData';
 const NJT_TEST_BASE = 'https://testraildata.njtransit.com/api/TrainData';
 const TRANSITLAND_API_BASE = 'https://transit.land/api/v2/rest';
 const TRANSITLAND_NJT_OPERATOR = 'o-dr5-nj~transit';
@@ -208,14 +208,106 @@ function normalizeStatus(
   return { status: 'ON TIME' };
 }
 
+const MONTH_ABBR_TO_INDEX: Record<string, number> = {
+  JAN: 0,
+  FEB: 1,
+  MAR: 2,
+  APR: 3,
+  MAY: 4,
+  JUN: 5,
+  JUL: 6,
+  AUG: 7,
+  SEP: 8,
+  OCT: 9,
+  NOV: 10,
+  DEC: 11,
+};
+
+function getEasternWallAsUtcMs(utcMs: number): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  }).formatToParts(new Date(utcMs));
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? '0');
+  return Date.UTC(
+    get('year'),
+    get('month') - 1,
+    get('day'),
+    get('hour') % 24,
+    get('minute'),
+    get('second'),
+  );
+}
+
+function parseNjtEasternTimestamp(raw: string | undefined): number {
+  if (!raw) return NaN;
+  const trimmed = raw.trim();
+  const m1 = trimmed.match(
+    /^(\d{1,2})-([A-Za-z]{3})-(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)$/i,
+  );
+  let year: number;
+  let monthIdx: number;
+  let day: number;
+  let hour: number;
+  let minute: number;
+  let second: number;
+
+  if (m1) {
+    day = Number(m1[1]);
+    monthIdx = MONTH_ABBR_TO_INDEX[m1[2].toUpperCase()] ?? -1;
+    year = Number(m1[3]);
+    hour = Number(m1[4]) % 12;
+    if (m1[7].toUpperCase() === 'PM') hour += 12;
+    minute = Number(m1[5]);
+    second = Number(m1[6] ?? '0');
+  } else {
+    const m2 = trimmed.match(
+      /^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)$/i,
+    );
+    if (!m2) return Date.parse(trimmed);
+    monthIdx = Number(m2[1]) - 1;
+    day = Number(m2[2]);
+    year = Number(m2[3]);
+    hour = Number(m2[4]) % 12;
+    if (m2[7].toUpperCase() === 'PM') hour += 12;
+    minute = Number(m2[5]);
+    second = Number(m2[6] ?? '0');
+  }
+
+  if (monthIdx < 0 || monthIdx > 11) return NaN;
+  const wallAsUtc = Date.UTC(year, monthIdx, day, hour, minute, second);
+  const offset1 = getEasternWallAsUtcMs(wallAsUtc) - wallAsUtc;
+  const approxUtc = wallAsUtc - offset1;
+  const offset2 = getEasternWallAsUtcMs(approxUtc) - approxUtc;
+  return wallAsUtc - offset2;
+}
+
+function cleanNjtDestination(rawDest: string): string {
+  return rawDest
+    .replace(/&#9992;?/g, ' (EWR)')
+    .replace(/&#\d+;?/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function toHudShortDestination(dest: string): string {
   const cleaned = dest
+    .replace(/\s*\(EWR\)/gi, '')
+    .replace(/\s*-SEC\b/gi, '')
     .replace(/\s+STATION$/i, '')
     .replace(/\s+TERMINAL$/i, '')
+    .replace(/^MSU$/i, 'MONTCLAIR ST')
     .replace(/NEW YORK PENN/i, 'NY PENN')
     .replace(/PENN STATION NEW YORK/i, 'NY PENN')
     .replace(/PHILADELPHIA 30TH.*/i, 'PHILA 30TH')
     .replace(/MONTCLAIR STATE.*/i, 'MONTCLAIR ST')
+    .replace(/JERSEY AVENUE/i, 'JERSEY AVE')
     .trim()
     .toUpperCase();
   return cleaned.length > 13 ? cleaned.slice(0, 13).trim() : cleaned;
@@ -317,11 +409,14 @@ async function queryNjtScheduleWithToken(
 
   const mapped: TrainDeparture[] = items
     .map((item): TrainDeparture | null => {
-      const dest = (item.DESTINATION ?? '').trim();
+      const lineStr = `${item.LINE ?? ''} ${item.LINEABBREVIATION ?? ''}`.toUpperCase();
+      if (lineStr.includes('AMTRAK') || lineStr.includes('AMTK')) return null;
+
+      const dest = cleanNjtDestination(item.DESTINATION ?? '');
       const trainId = (item.TRAIN_ID ?? '').trim();
       if (!dest || !trainId) return null;
 
-      const parsedTime = item.SCHED_DEP_DATE ? Date.parse(item.SCHED_DEP_DATE) : NaN;
+      const parsedTime = parseNjtEasternTimestamp(item.SCHED_DEP_DATE);
       const secLateNum = Number(item.SEC_LATE ?? 0);
       const { status, delayMinutes } = normalizeStatus(item.STATUS ?? 'ON TIME', secLateNum);
 
@@ -339,10 +434,7 @@ async function queryNjtScheduleWithToken(
           })
         : '--:--';
 
-      const lineId = mapLineNameToId(
-        `${item.LINE ?? ''} ${item.LINEABBREVIATION ?? ''}`,
-        station.lines,
-      );
+      const lineId = mapLineNameToId(lineStr, station.lines);
       const lineMeta = NJT_LINES[lineId];
       const trackVal = (item.TRACK ?? '').trim();
 
