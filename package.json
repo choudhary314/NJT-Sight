@@ -12,7 +12,8 @@
     "lint": "tsc --noEmit",
     "docs:generate": "tsx scripts/generate-docs.ts",
     "docs:check": "tsx scripts/generate-docs.ts --check",
-    "docs:sync-confluence": "tsx scripts/sync-confluence.ts"
+    "docs:sync-confluence": "tsx scripts/sync-confluence.ts",
+    "release:notes": "tsx scripts/generate-release-notes.ts"
   },
   "dependencies": {
     "@evenrealities/even_hub_sdk": "^0.0.16",
