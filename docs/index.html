@@ -1767,7 +1767,7 @@ flowchart LR
   Gate --&gt;|"push, workflow_dispatch"| wf_0["Deploy Cloudflare Worker Proxy\n(deploy-worker.yml)"]
   wf_0 --&gt; OutWorker["Cloudflare Workers\nnjt-sight-proxy.workers.dev"]
   Gate --&gt;|"push, workflow_dispatch"| wf_1["Build &amp; Release Even Hub Package\n(release-evenhub.yml)"]
-  wf_1 --&gt; OutEhpk["njt-sight-v1.0.7.ehpk\nGitHub Release &amp; Artifact"]
+  wf_1 --&gt; OutEhpk["njt-sight-v1.0.7.ehpk\nGitHub Release &amp; Even Hub Beta"]
   Gate --&gt;|"push, pull_request, workflow_dispatch"| wf_2["Update Mermaid Docs &amp; Deploy Pages\n(update-docs.yml)"]
   wf_2 --&gt; OutPages["Auto-Synced Mermaid Docs\nGitHub Pages &amp; Confluence"]
                 </pre>

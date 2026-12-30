@@ -274,7 +274,7 @@ function buildCiPipelineDiagram(snap: RepoArchitectureSnapshot): GeneratedDiagra
 
     if (wf.file.includes('release-evenhub')) {
       lines.push(
-        `  ${nodeId} --> OutEhpk["njt-sight-v${escapeMermaidLabel(snap.app.version)}.ehpk\\nGitHub Release & Artifact"]`,
+        `  ${nodeId} --> OutEhpk["njt-sight-v${escapeMermaidLabel(snap.app.version)}.ehpk\\nGitHub Release & Even Hub Beta"]`,
       );
     } else if (wf.file.includes('deploy-worker')) {
       lines.push(

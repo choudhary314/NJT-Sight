@@ -16,6 +16,16 @@ on:
         required: true
         type: boolean
         default: true
+      publish_evenhub:
+        description: 'Upload .ehpk to Even Hub'
+        required: true
+        type: boolean
+        default: true
+      promote_to_beta:
+        description: 'Promote uploaded version to Even Hub beta channel'
+        required: true
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -28,6 +38,11 @@ jobs:
   build-and-release:
     name: Build, Pack & Release .ehpk
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      package_id: ${{ steps.meta.outputs.package_id }}
+      should_release: ${{ steps.release_check.outputs.should_release }}
+      should_publish_evenhub: ${{ steps.release_check.outputs.should_publish_evenhub }}
 
     steps:
       - name: Checkout repository
@@ -55,10 +70,12 @@ jobs:
         id: meta
         run: |
           VERSION="$(node -e "const fs=require('fs'); const v=JSON.parse(fs.readFileSync('app.json','utf8')).version; if(!/^\d+\.\d+\.\d+([-.][0-9A-Za-z.]+)?$/.test(v)) process.exit(1); console.log(v);")"
+          PACKAGE_ID="$(node -e "const fs=require('fs'); const id=JSON.parse(fs.readFileSync('app.json','utf8')).package_id; if(!id || typeof id !== 'string') process.exit(1); console.log(id);")"
           TAG="v${VERSION}"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "package_id=${PACKAGE_ID}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "Resolved app.json version: ${VERSION} (tag: ${TAG})"
+          echo "Resolved app.json version: ${VERSION} (package_id: ${PACKAGE_ID}, tag: ${TAG})"
 
       - name: Pack Even Hub .ehpk artifact
         env:
@@ -111,26 +128,36 @@ jobs:
           path: release-artifacts/*
           retention-days: 30
 
-      - name: Determine whether to publish GitHub Release
+      - name: Determine whether to publish GitHub Release & Even Hub build
         id: release_check
         env:
           TAG: ${{ steps.meta.outputs.tag }}
           EVENT_NAME: ${{ github.event_name }}
           DISPATCH_RELEASE: ${{ inputs.create_release }}
+          DISPATCH_EVENHUB: ${{ inputs.publish_evenhub }}
           REF_TYPE: ${{ github.ref_type }}
         run: |
           SHOULD_RELEASE="false"
+          SHOULD_PUBLISH_EVENHUB="false"
           if [ "$REF_TYPE" = "tag" ]; then
             SHOULD_RELEASE="true"
-          elif [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$DISPATCH_RELEASE" = "true" ]; then
-            SHOULD_RELEASE="true"
+            SHOULD_PUBLISH_EVENHUB="true"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$DISPATCH_RELEASE" = "true" ]; then
+              SHOULD_RELEASE="true"
+            fi
+            if [ "$DISPATCH_EVENHUB" = "true" ]; then
+              SHOULD_PUBLISH_EVENHUB="true"
+            fi
           elif [ "$EVENT_NAME" = "push" ]; then
             if ! git rev-parse --verify --quiet "refs/tags/${TAG}" >/dev/null; then
               SHOULD_RELEASE="true"
+              SHOULD_PUBLISH_EVENHUB="true"
             fi
           fi
           echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
-          echo "should_release=${SHOULD_RELEASE} for ${TAG}"
+          echo "should_publish_evenhub=${SHOULD_PUBLISH_EVENHUB}" >> "$GITHUB_OUTPUT"
+          echo "should_release=${SHOULD_RELEASE}, should_publish_evenhub=${SHOULD_PUBLISH_EVENHUB} for ${TAG}"
 
       - name: Create or update GitHub Release
         if: steps.release_check.outputs.should_release == 'true'
@@ -154,3 +181,102 @@ jobs:
               --title "NJT Sight ${TAG}" \
               --generate-notes
           fi
+
+  publish-evenhub:
+    name: Upload & Promote on Even Hub
+    needs: build-and-release
+    if: needs.build-and-release.outputs.should_publish_evenhub == 'true' && github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check Even Hub credentials availability
+        id: check_auth
+        env:
+          EVENHUB_EMAIL: ${{ secrets.EVENHUB_EMAIL || vars.EVENHUB_EMAIL }}
+          EVENHUB_PASSWORD: ${{ secrets.EVENHUB_PASSWORD }}
+          EVENHUB_CREDENTIALS: ${{ secrets.EVENHUB_CREDENTIALS }}
+        run: |
+          if [ -n "$EVENHUB_EMAIL" ] && [ -n "$EVENHUB_PASSWORD" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "mode=login" >> "$GITHUB_OUTPUT"
+          elif [ -n "$EVENHUB_CREDENTIALS" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "mode=credentials_file" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping Even Hub upload: add EVENHUB_EMAIL + EVENHUB_PASSWORD (or EVENHUB_CREDENTIALS from ~/.config/evenhub/credentials.yaml) in repo Secrets."
+          fi
+
+      - name: Checkout repository
+        if: steps.check_auth.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        if: steps.check_auth.outputs.enabled == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Download built .ehpk artifact
+        if: steps.check_auth.outputs.enabled == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: njt-sight-v${{ needs.build-and-release.outputs.version }}
+          path: release-artifacts
+
+      - name: Install Even Hub CLI
+        if: steps.check_auth.outputs.enabled == 'true'
+        run: npm install -g @evenrealities/evenhub-cli
+
+      - name: Authenticate Even Hub CLI
+        if: steps.check_auth.outputs.enabled == 'true'
+        env:
+          AUTH_MODE: ${{ steps.check_auth.outputs.mode }}
+          EVENHUB_EMAIL: ${{ secrets.EVENHUB_EMAIL || vars.EVENHUB_EMAIL }}
+          EVENHUB_PASSWORD: ${{ secrets.EVENHUB_PASSWORD }}
+          EVENHUB_CREDENTIALS: ${{ secrets.EVENHUB_CREDENTIALS }}
+        run: |
+          if [ "$AUTH_MODE" = "login" ]; then
+            printf '%s\n' "$EVENHUB_PASSWORD" | evenhub login --email "$EVENHUB_EMAIL" --password-stdin --json >/dev/null
+          else
+            mkdir -p ~/.config/evenhub
+            printf '%s\n' "$EVENHUB_CREDENTIALS" > ~/.config/evenhub/credentials.yaml
+            chmod 600 ~/.config/evenhub/credentials.yaml
+          fi
+          evenhub self-check --json
+
+      - name: Upload .ehpk build to Even Hub
+        if: steps.check_auth.outputs.enabled == 'true'
+        env:
+          APP_VERSION: ${{ needs.build-and-release.outputs.version }}
+          PACKAGE_ID: ${{ needs.build-and-release.outputs.package_id }}
+        run: |
+          CHANGELOG="$(node -e "
+            const fs = require('fs');
+            const raw = (JSON.parse(fs.readFileSync('app.json', 'utf8')).changelog || '').trim();
+            const text = raw || 'Automated release v' + process.env.APP_VERSION;
+            console.log(text.slice(0, 500));
+          ")"
+          set +e
+          UPLOAD_OUT="$(evenhub upload "release-artifacts/njt-sight-v${APP_VERSION}.ehpk" --package-id "$PACKAGE_ID" -m "$CHANGELOG" --json 2>&1)"
+          UPLOAD_RC=$?
+          set -e
+          echo "$UPLOAD_OUT"
+          if [ "$UPLOAD_RC" -eq 4 ]; then
+            echo "Version ${APP_VERSION} already exists on Even Hub — continuing."
+          elif [ "$UPLOAD_RC" -ne 0 ]; then
+            exit "$UPLOAD_RC"
+          fi
+
+      - name: Promote build to Even Hub beta channel
+        if: >-
+          steps.check_auth.outputs.enabled == 'true' &&
+          (github.event_name != 'workflow_dispatch' || inputs.promote_to_beta == true)
+        env:
+          APP_VERSION: ${{ needs.build-and-release.outputs.version }}
+          PACKAGE_ID: ${{ needs.build-and-release.outputs.package_id }}
+        run: evenhub promote "$APP_VERSION" --package-id "$PACKAGE_ID" --to beta --json
+
+      - name: Clean up Even Hub credentials
+        if: always()
+        run: rm -rf ~/.config/evenhub
