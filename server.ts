@@ -5,12 +5,17 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
+import { findNearestNjtStation } from './src/data/njtStationCoords.ts';
 import {
   NJT_LINES,
   STATION_BY_CODE,
   VALID_LINE_IDS,
   VALID_STATION_CODES,
 } from './src/data/njtStations.ts';
+import {
+  buildEvenG2WidgetPayload,
+  type WidgetStationMode,
+} from './src/lib/evenG2Widget.ts';
 import { generateDemoDepartures } from './src/server/njtDemoEngine.ts';
 import type {
   BackendStatusResponse,
@@ -1240,6 +1245,143 @@ async function startServer() {
       departures: demoDepartures,
     };
     res.json(payload);
+  });
+
+  // Even G2 Dashboard Widget endpoint (Card 352x288 & Expanded 576x288)
+  // Defaults to nearest station (via lat/lng or synced station code) with next train per rail line.
+  app.get('/api/njtransit/widget', async (req, res) => {
+    const rawMode =
+      typeof req.query.mode === 'string' ? req.query.mode.trim().toLowerCase() : 'nearest';
+    const mode: WidgetStationMode = rawMode === 'pinned' ? 'pinned' : 'nearest';
+    const rawStation =
+      typeof req.query.station === 'string' ? req.query.station.trim().toUpperCase() : '';
+    const rawLat = typeof req.query.lat === 'string' ? req.query.lat.trim() : '';
+    const rawLng = typeof req.query.lng === 'string' ? req.query.lng.trim() : '';
+
+    let station = STATION_BY_CODE.get('NY')!;
+    let distanceMiles: number | null = null;
+
+    if (mode === 'nearest' && rawLat && rawLng) {
+      const lat = Number(rawLat);
+      const lng = Number(rawLng);
+      if (
+        Number.isFinite(lat) &&
+        Number.isFinite(lng) &&
+        lat >= -90 &&
+        lat <= 90 &&
+        lng >= -180 &&
+        lng <= 180
+      ) {
+        const match = findNearestNjtStation(lat, lng);
+        if (match) {
+          station = match.station;
+          distanceMiles = match.distanceMiles;
+        }
+      }
+    } else if (rawStation && VALID_STATION_CODES.has(rawStation)) {
+      station = STATION_BY_CODE.get(rawStation)!;
+    }
+
+    if (distanceMiles === null && rawStation && VALID_STATION_CODES.has(rawStation)) {
+      station = STATION_BY_CODE.get(rawStation)!;
+    }
+
+    const bearer = extractBearerToken(req.headers.authorization);
+    let departures: TrainDeparture[] | null = null;
+    let source: 'live' | 'demo' = 'demo';
+    let provider: DataProviderId | 'demo' = 'demo';
+    let sessionExpired = false;
+
+    if (bearer) {
+      const session = userSessions.get(bearer);
+      if (!session || Date.now() >= session.expiresAt) {
+        userSessions.delete(bearer);
+        sessionExpired = true;
+      } else if (session.provider === 'transitland') {
+        try {
+          const result = await queryTransitlandDepartures(session.apiKey, station);
+          if (result.unauthorized) {
+            userSessions.delete(bearer);
+            sessionExpired = true;
+          } else {
+            departures = result.departures;
+            source = 'live';
+            provider = 'transitland';
+          }
+        } catch {
+          // Fall through
+        }
+      } else {
+        try {
+          const result = await queryNjtScheduleWithToken(
+            session.njtToken,
+            session.environment,
+            station,
+          );
+          if (result.unauthorized) {
+            userSessions.delete(bearer);
+            sessionExpired = true;
+          } else {
+            departures = result.departures;
+            source = 'live';
+            provider = 'njtransit';
+          }
+        } catch {
+          // Fall through
+        }
+      }
+    }
+
+    if (departures === null) {
+      const cfg = getServerEnvConfig();
+      if (cfg.configured && cfg.provider === 'njtransit') {
+        try {
+          let token = await getServerEnvNjtToken(false);
+          let result = await queryNjtScheduleWithToken(token, cfg.njtEnvironment, station);
+          if (result.unauthorized) {
+            token = await getServerEnvNjtToken(true);
+            result = await queryNjtScheduleWithToken(token, cfg.njtEnvironment, station);
+          }
+          if (!result.unauthorized) {
+            departures = result.departures;
+            source = 'live';
+            provider = 'njtransit';
+            sessionExpired = false;
+          }
+        } catch {
+          // Fall through
+        }
+      } else if (cfg.configured && cfg.provider === 'transitland') {
+        try {
+          const result = await queryTransitlandDepartures(cfg.transitlandApiKey, station);
+          if (!result.unauthorized) {
+            departures = result.departures;
+            source = 'live';
+            provider = 'transitland';
+            sessionExpired = false;
+          }
+        } catch {
+          // Fall through
+        }
+      }
+    }
+
+    if (departures === null) {
+      departures = generateDemoDepartures(station, undefined, new Date(), 30);
+      source = 'demo';
+      provider = 'demo';
+    }
+
+    const widgetPayload = buildEvenG2WidgetPayload({
+      station,
+      departures,
+      source,
+      provider,
+      mode,
+      distanceMiles,
+      sessionExpired,
+    });
+    res.json(widgetPayload);
   });
 
   if (process.env.NODE_ENV !== 'production') {
