@@ -17,9 +17,10 @@ interface ArchitectureDocFile extends RepoArchitectureSnapshot {
   diagrams: GeneratedDiagram[];
 }
 
-interface ConfluencePageV2 {
+interface ConfluencePage {
   id: string;
   title: string;
+  type: string;
   status: string;
   version: {
     number: number;
@@ -30,6 +31,8 @@ interface ConfluencePageV2 {
     };
   };
 }
+
+type ConfluenceApiVersion = 'v1' | 'v2';
 
 function escapeXml(value: string): string {
   return value
@@ -176,7 +179,7 @@ async function resolveCloudId(
 async function mintOAuthAccessToken(
   clientId: string,
   clientSecret: string,
-): Promise<string> {
+): Promise<{ accessToken: string; scopes: string[] }> {
   const body = new URLSearchParams({
     grant_type: 'client_credentials',
     client_id: clientId,
@@ -200,35 +203,77 @@ async function mintOAuthAccessToken(
     );
   }
 
-  const json = (await res.json()) as { access_token?: string };
+  const json = (await res.json()) as { access_token?: string; scope?: string };
   if (!json.access_token) {
     throw new Error('Atlassian OAuth response did not include access_token.');
   }
-  return json.access_token;
+  const scopes = (json.scope ?? '')
+    .split(/\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return { accessToken: json.access_token, scopes };
 }
 
 async function fetchConfluencePage(
   cloudId: string,
   pageId: string,
   accessToken: string,
-): Promise<ConfluencePageV2> {
-  const url = `https://api.atlassian.com/ex/confluence/${encodeURIComponent(cloudId)}/wiki/api/v2/pages/${encodeURIComponent(pageId)}?body-format=storage`;
-  const res = await fetch(url, {
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      Accept: 'application/json',
-    },
-    signal: AbortSignal.timeout(15_000),
-  });
+  preferredVersion: ConfluenceApiVersion,
+): Promise<{ page: ConfluencePage; apiVersion: ConfluenceApiVersion }> {
+  const fetchV1 = async () => {
+    const url = `https://api.atlassian.com/ex/confluence/${encodeURIComponent(cloudId)}/wiki/rest/api/content/${encodeURIComponent(pageId)}?expand=body.storage,version`;
+    return fetch(url, {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(15_000),
+    });
+  };
+
+  const fetchV2 = async () => {
+    const url = `https://api.atlassian.com/ex/confluence/${encodeURIComponent(cloudId)}/wiki/api/v2/pages/${encodeURIComponent(pageId)}?body-format=storage`;
+    return fetch(url, {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(15_000),
+    });
+  };
+
+  let apiVersion: ConfluenceApiVersion = preferredVersion;
+  let res = apiVersion === 'v2' ? await fetchV2() : await fetchV1();
+
+  // If v2 rejects with scope mismatch, automatically fall back to v1 (classic scopes)
+  if (!res.ok && apiVersion === 'v2' && res.status === 401) {
+    apiVersion = 'v1';
+    res = await fetchV1();
+  }
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
     throw new Error(
-      `Failed to fetch Confluence page ${pageId} (HTTP ${res.status}). Check Service Account space permissions and read:page:confluence scope. Details: ${errText.slice(0, 300)}`,
+      `Failed to fetch Confluence page ${pageId} via ${apiVersion} (HTTP ${res.status}). Check Service Account space permissions and Confluence read scopes (read:confluence-content.all for v1 or read:page:confluence for v2). Details: ${errText.slice(0, 300)}`,
     );
   }
 
-  return (await res.json()) as ConfluencePageV2;
+  const raw = (await res.json()) as Partial<ConfluencePage>;
+  if (!raw.id || !raw.title || typeof raw.version?.number !== 'number') {
+    throw new Error(`Unexpected Confluence page response shape from ${apiVersion}.`);
+  }
+
+  return {
+    page: {
+      id: String(raw.id),
+      title: raw.title,
+      type: raw.type ?? 'page',
+      status: raw.status ?? 'current',
+      version: { number: raw.version.number },
+      body: raw.body,
+    },
+    apiVersion,
+  };
 }
 
 function renderDiagramsToPng(
@@ -359,14 +404,51 @@ async function uploadConfluenceAttachment(
 
 async function updateConfluencePage(
   cloudId: string,
-  page: ConfluencePageV2,
+  page: ConfluencePage,
+  apiVersion: ConfluenceApiVersion,
   accessToken: string,
   storageBody: string,
   versionLabel: string,
   digest: string,
 ): Promise<void> {
-  const url = `https://api.atlassian.com/ex/confluence/${encodeURIComponent(cloudId)}/wiki/api/v2/pages/${encodeURIComponent(page.id)}`;
   const title = (process.env.CONFLUENCE_PAGE_TITLE ?? '').trim() || page.title;
+  const versionMessage = `Auto-synced from GitHub (v${versionLabel}, digest ${digest})`;
+
+  const url =
+    apiVersion === 'v2'
+      ? `https://api.atlassian.com/ex/confluence/${encodeURIComponent(cloudId)}/wiki/api/v2/pages/${encodeURIComponent(page.id)}`
+      : `https://api.atlassian.com/ex/confluence/${encodeURIComponent(cloudId)}/wiki/rest/api/content/${encodeURIComponent(page.id)}`;
+
+  const payload =
+    apiVersion === 'v2'
+      ? {
+          id: page.id,
+          status: 'current',
+          title,
+          body: {
+            representation: 'storage',
+            value: storageBody,
+          },
+          version: {
+            number: page.version.number + 1,
+            message: versionMessage,
+          },
+        }
+      : {
+          id: page.id,
+          type: page.type || 'page',
+          title,
+          body: {
+            storage: {
+              value: storageBody,
+              representation: 'storage',
+            },
+          },
+          version: {
+            number: page.version.number + 1,
+            message: versionMessage,
+          },
+        };
 
   const res = await fetch(url, {
     method: 'PUT',
@@ -375,26 +457,14 @@ async function updateConfluencePage(
       'Content-Type': 'application/json',
       Accept: 'application/json',
     },
-    body: JSON.stringify({
-      id: page.id,
-      status: 'current',
-      title,
-      body: {
-        representation: 'storage',
-        value: storageBody,
-      },
-      version: {
-        number: page.version.number + 1,
-        message: `Auto-synced from GitHub (v${versionLabel}, digest ${digest})`,
-      },
-    }),
+    body: JSON.stringify(payload),
     signal: AbortSignal.timeout(15_000),
   });
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
     throw new Error(
-      `Failed to update Confluence page ${page.id} (HTTP ${res.status}). Ensure your Service Account has write:page:confluence scope and Space Edit permission. Details: ${errText.slice(0, 300)}`,
+      `Failed to update Confluence page ${page.id} via ${apiVersion} (HTTP ${res.status}). Ensure your Service Account has write:confluence-content (v1) or write:page:confluence (v2) scope and Space Edit permission. Details: ${errText.slice(0, 300)}`,
     );
   }
 }
@@ -435,8 +505,20 @@ async function main() {
   }
 
   const cloudId = await resolveCloudId(configuredCloudId, baseUrl);
-  const accessToken = await mintOAuthAccessToken(clientId, clientSecret);
-  const currentPage = await fetchConfluencePage(cloudId, pageId, accessToken);
+  const { accessToken, scopes } = await mintOAuthAccessToken(clientId, clientSecret);
+  const hasV2PageScopes =
+    scopes.includes('read:page:confluence') && scopes.includes('write:page:confluence');
+  const preferredVersion: ConfluenceApiVersion = hasV2PageScopes ? 'v2' : 'v1';
+  console.log(
+    `Authenticated via Atlassian OAuth 2.0 (${scopes.length} scopes granted; using Confluence REST ${preferredVersion}).`,
+  );
+
+  const { page: currentPage, apiVersion } = await fetchConfluencePage(
+    cloudId,
+    pageId,
+    accessToken,
+    preferredVersion,
+  );
 
   const existingBody = currentPage.body?.storage?.value ?? '';
   if (!force && existingBody.includes(`digest: <code>${digest}</code>`)) {
@@ -457,6 +539,7 @@ async function main() {
     await updateConfluencePage(
       cloudId,
       currentPage,
+      apiVersion,
       accessToken,
       storageBody,
       doc.app.version,
@@ -464,7 +547,7 @@ async function main() {
     );
 
     console.log(
-      `Updated Confluence page "${currentPage.title}" -> version ${currentPage.version.number + 1} (${renderedPngs.length} PNG diagrams, digest ${digest}).`,
+      `Updated Confluence page "${currentPage.title}" via ${apiVersion} -> version ${currentPage.version.number + 1} (${renderedPngs.length} PNG diagrams, digest ${digest}).`,
     );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
