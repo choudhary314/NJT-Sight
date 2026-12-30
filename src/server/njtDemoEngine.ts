@@ -131,6 +131,7 @@ export function generateDemoDepartures(
   station: NjtStation,
   lineFilter?: RailLineId,
   now: Date = new Date(),
+  limit = 12,
 ): TrainDeparture[] {
   const activeLines = lineFilter
     ? station.lines.filter((l) => l === lineFilter)
@@ -216,5 +217,5 @@ export function generateDemoDepartures(
 
   return departures
     .sort((a, b) => a.minutesAway - b.minutesAway || a.trainId.localeCompare(b.trainId))
-    .slice(0, 12);
+    .slice(0, limit);
 }

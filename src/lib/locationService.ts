@@ -8,6 +8,7 @@ export type NearestStationLookupResult =
   | {
       ok: true;
       match: NearestStationMatch;
+      coordinates: { latitude: number; longitude: number };
       source: 'even_app' | 'browser';
     }
   | {
@@ -68,7 +69,15 @@ export async function locateNearestNjtStation(options?: {
     ) {
       const match = findNearestNjtStation(appLoc.latitude, appLoc.longitude);
       if (match) {
-        return { ok: true, match, source: 'even_app' };
+        return {
+          ok: true,
+          match,
+          coordinates: {
+            latitude: appLoc.latitude,
+            longitude: appLoc.longitude,
+          },
+          source: 'even_app',
+        };
       }
     }
   }
@@ -83,7 +92,15 @@ export async function locateNearestNjtStation(options?: {
     if (!match) {
       return { ok: false, error: 'Could not match coordinates to an NJ Transit station.' };
     }
-    return { ok: true, match, source: 'browser' };
+    return {
+      ok: true,
+      match,
+      coordinates: {
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+      },
+      source: 'browser',
+    };
   } catch (err) {
     return {
       ok: false,

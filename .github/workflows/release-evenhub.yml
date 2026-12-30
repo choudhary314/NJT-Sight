@@ -81,6 +81,20 @@ jobs:
               }
               fs.writeFileSync('release-artifacts/app.packed.json', JSON.stringify(manifest, null, 2));
               console.log('Whitelisted proxy origin in packed manifest:', parsed.origin);
+
+              const widgetManifestPath = 'dist/widget/manifest.json';
+              if (fs.existsSync(widgetManifestPath)) {
+                const widgetManifest = JSON.parse(fs.readFileSync(widgetManifestPath, 'utf8'));
+                const widgetUrl = parsed.origin + '/api/njtransit/widget';
+                if (widgetManifest.data) {
+                  widgetManifest.data.endpoint = widgetUrl;
+                  if (widgetManifest.data.request) {
+                    widgetManifest.data.request.url = widgetUrl;
+                  }
+                }
+                fs.writeFileSync(widgetManifestPath, JSON.stringify(widgetManifest, null, 2));
+                console.log('Updated widget endpoint in dist/widget/manifest.json:', widgetUrl);
+              }
             "
             MANIFEST_PATH="release-artifacts/app.packed.json"
           fi

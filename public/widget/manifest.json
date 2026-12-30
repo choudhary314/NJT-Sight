@@ -1,0 +1,144 @@
+{
+  "layout": "layout.json",
+  "config": {
+    "mode": {
+      "type": "string",
+      "source": {
+        "localStorage": "njtsight_widget_mode"
+      },
+      "required": false
+    },
+    "station": {
+      "type": "string",
+      "source": {
+        "localStorage": "njtsight_widget_station"
+      },
+      "required": false
+    },
+    "lat": {
+      "type": "string",
+      "source": {
+        "localStorage": "njtsight_widget_lat"
+      },
+      "required": false
+    },
+    "lng": {
+      "type": "string",
+      "source": {
+        "localStorage": "njtsight_widget_lng"
+      },
+      "required": false
+    },
+    "auth": {
+      "type": "string",
+      "source": {
+        "localStorage": "njtsight_widget_auth"
+      },
+      "required": false
+    }
+  },
+  "data": {
+    "interval": 60,
+    "endpoint": "https://njt-sight-proxy.vatave.workers.dev/api/njtransit/widget",
+    "request": {
+      "method": "GET",
+      "url": "https://njt-sight-proxy.vatave.workers.dev/api/njtransit/widget",
+      "query": {
+        "mode": {
+          "from": "config.mode"
+        },
+        "station": {
+          "from": "config.station"
+        },
+        "lat": {
+          "from": "config.lat"
+        },
+        "lng": {
+          "from": "config.lng"
+        }
+      },
+      "headers": {
+        "Authorization": {
+          "from": "config.auth"
+        }
+      }
+    },
+    "responseMap": {
+      "card_hdr": "$.card_hdr",
+      "card_line": "$.card_line",
+      "card_dest": "$.card_dest",
+      "card_eta": "$.card_eta",
+      "card_ftr": "$.card_ftr",
+      "exp_hdr": "$.exp_hdr",
+      "exp_clock": "$.exp_clock",
+      "exp_line": "$.exp_line",
+      "exp_dest": "$.exp_dest",
+      "exp_trk": "$.exp_trk",
+      "exp_eta": "$.exp_eta",
+      "exp_status": "$.exp_status",
+      "exp_ftr": "$.exp_ftr"
+    }
+  },
+  "bindings": {
+    "card_hdr": {
+      "from": "data.card_hdr"
+    },
+    "card_line": {
+      "from": "data.card_line"
+    },
+    "card_dest": {
+      "from": "data.card_dest"
+    },
+    "card_eta": {
+      "from": "data.card_eta"
+    },
+    "card_ftr": {
+      "from": "data.card_ftr"
+    },
+    "exp_hdr": {
+      "from": "data.exp_hdr"
+    },
+    "exp_clock": {
+      "from": "data.exp_clock"
+    },
+    "exp_line": {
+      "from": "data.exp_line"
+    },
+    "exp_dest": {
+      "from": "data.exp_dest"
+    },
+    "exp_trk": {
+      "from": "data.exp_trk"
+    },
+    "exp_eta": {
+      "from": "data.exp_eta"
+    },
+    "exp_status": {
+      "from": "data.exp_status"
+    },
+    "exp_ftr": {
+      "from": "data.exp_ftr"
+    }
+  },
+  "defaultData": {
+    "config": {
+      "mode": "nearest",
+      "station": "NY"
+    },
+    "response": {
+      "card_hdr": "NY PENN [NY] · NEAR",
+      "card_line": "LINE\nNEC\nNJCL\nM&E\nMOBO\nRVL",
+      "card_dest": "NEXT TRAIN\nTRENTON\nLONG BRANCH\nDOVER\nMONTCLAIR\nRARITAN",
+      "card_eta": "IN\nNOW\n4m\n9m\n14m\n19m",
+      "card_ftr": "5 LINES | 5:12 PM | NJT",
+      "exp_hdr": "NY PENN [NY] | NEAREST",
+      "exp_clock": "5:12 PM",
+      "exp_line": "LINE\nNEC\nNJCL\nM&E\nMOBO\nRVL",
+      "exp_dest": "DESTINATION\nTRENTON\nLONG BRANCH\nDOVER\nMONTCLAIR ST\nRARITAN",
+      "exp_trk": "TRK\n7\n12\n4\n--\n2",
+      "exp_eta": "IN\nNOW\n4m\n9m\n14m\n19m",
+      "exp_status": "STATUS\nBOARDING\nON TIME\nON TIME\n+6M LATE\nON TIME",
+      "exp_ftr": "NEAREST STATION | NEXT PER LINE | NJT"
+    }
+  }
+}

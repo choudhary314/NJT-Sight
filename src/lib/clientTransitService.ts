@@ -1,6 +1,7 @@
 import { NJT_LINES, STATION_BY_CODE } from '../data/njtStations.ts';
 import { generateDemoDepartures } from '../server/njtDemoEngine.ts';
 import { evenHubBridge } from './evenHubBridge.ts';
+import { clearEvenG2WidgetAuth } from './widgetSync.ts';
 import type {
   BackendStatusResponse,
   DataProviderId,
@@ -736,6 +737,7 @@ export async function disconnectTransitProvider(
   sessionToken: string,
   backendAvailable: boolean,
 ): Promise<void> {
+  await clearEvenG2WidgetAuth();
   if (evenHubBridge.isRunningInEvenHubWebView()) {
     await evenHubBridge.setNativeStorage(EVEN_STORAGE_TRANSITLAND_KEY, '');
     await evenHubBridge.setNativeStorage(EVEN_STORAGE_NJT_SESSION_KEY, '');

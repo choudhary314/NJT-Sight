@@ -7,6 +7,8 @@ on:
     paths:
       - 'worker/**'
       - 'src/data/njtStations.ts'
+      - 'src/data/njtStationCoords.ts'
+      - 'src/lib/evenG2Widget.ts'
       - 'src/server/njtDemoEngine.ts'
       - 'src/types/transit.ts'
   workflow_dispatch:

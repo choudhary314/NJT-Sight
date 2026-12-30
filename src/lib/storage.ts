@@ -1,4 +1,5 @@
 import { DEFAULT_FAVORITE_CODES, VALID_STATION_CODES } from '../data/njtStations.ts';
+import type { WidgetStationMode } from './evenG2Widget.ts';
 
 const STORAGE_KEY = 'railsight_g2_prefs_v1';
 const MIGRATED_FAVORITES_CODES = ['RH', 'WB', 'MP'];
@@ -12,6 +13,8 @@ export interface CommuterPreferences {
   brightnessLevel: 1 | 2 | 3 | 4;
   lensBackdrop: LensBackdropMode;
   autoNearestOnLaunch: boolean;
+  widgetMode: WidgetStationMode;
+  widgetPinnedStation: string;
   favoritesMigratedV2?: boolean;
 }
 
@@ -22,6 +25,8 @@ const DEFAULT_PREFS: CommuterPreferences = {
   brightnessLevel: 4,
   lensBackdrop: 'platform',
   autoNearestOnLaunch: true,
+  widgetMode: 'nearest',
+  widgetPinnedStation: 'NY',
   favoritesMigratedV2: true,
 };
 
@@ -68,6 +73,17 @@ export function loadCommuterPreferences(): CommuterPreferences {
         ? parsed.autoNearestOnLaunch
         : DEFAULT_PREFS.autoNearestOnLaunch;
 
+    const widgetMode: WidgetStationMode =
+      parsed.widgetMode === 'pinned' || parsed.widgetMode === 'nearest'
+        ? parsed.widgetMode
+        : DEFAULT_PREFS.widgetMode;
+
+    const widgetPinnedStation =
+      typeof parsed.widgetPinnedStation === 'string' &&
+      VALID_STATION_CODES.has(parsed.widgetPinnedStation)
+        ? parsed.widgetPinnedStation
+        : activeStation;
+
     return {
       activeStation,
       favorites: mergedFavorites.length > 0 ? mergedFavorites : DEFAULT_PREFS.favorites,
@@ -75,6 +91,8 @@ export function loadCommuterPreferences(): CommuterPreferences {
       brightnessLevel,
       lensBackdrop,
       autoNearestOnLaunch,
+      widgetMode,
+      widgetPinnedStation,
       favoritesMigratedV2: true,
     };
   } catch {

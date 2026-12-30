@@ -2,6 +2,7 @@ import { Loader2, LocateFixed, Menu, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DepartureBoard } from './components/DepartureBoard.tsx';
 import { EvenG2HudSimulator } from './components/EvenG2HudSimulator.tsx';
+import { EvenG2WidgetPreview } from './components/EvenG2WidgetPreview.tsx';
 import { PayloadInspectorView } from './components/PayloadInspectorView.tsx';
 import { SetupGuideView } from './components/SetupGuideView.tsx';
 import { StationSidebar } from './components/StationSidebar.tsx';
@@ -11,6 +12,7 @@ import {
 } from './data/njtStationCoords.ts';
 import { STATION_BY_CODE } from './data/njtStations.ts';
 import {
+  getActiveProxyBaseUrl,
   hydrateSavedProxyUrl,
   loadStationDepartures,
   probeRuntimeStatus,
@@ -18,6 +20,7 @@ import {
   type RuntimeModeStatus,
 } from './lib/clientTransitService.ts';
 import { buildEvenG2HudFrame } from './lib/evenG2Hud.ts';
+import { buildEvenG2WidgetPayload } from './lib/evenG2Widget.ts';
 import {
   evenHubBridge,
   type BridgeConnectionState,
@@ -30,13 +33,14 @@ import {
   saveCommuterPreferences,
   type CommuterPreferences,
 } from './lib/storage.ts';
+import { syncEvenG2WidgetConfig } from './lib/widgetSync.ts';
 import type {
   DeparturesResponse,
   NjtSessionInfo,
   RailLineId,
 } from './types/transit.ts';
 
-type WorkspaceTab = 'hud' | 'payload' | 'guide';
+type WorkspaceTab = 'hud' | 'widget' | 'payload' | 'guide';
 
 export default function App() {
   const [prefs, setPrefs] = useState<CommuterPreferences>(() => loadCommuterPreferences());
@@ -57,6 +61,12 @@ export default function App() {
     evenHubBridge.getState(),
   );
   const [nearestMatch, setNearestMatch] = useState<NearestStationMatch | null>(null);
+  const [nearestCoords, setNearestCoords] = useState<{
+    latitude: number;
+    longitude: number;
+  } | null>(null);
+  const [widgetFeed, setWidgetFeed] = useState<DeparturesResponse | null>(null);
+  const [widgetLoading, setWidgetLoading] = useState(false);
   const [locatingNearest, setLocatingNearest] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const manualStationOverrideRef = useRef(false);
@@ -67,6 +77,33 @@ export default function App() {
   const activeStation = useMemo(() => {
     return STATION_BY_CODE.get(prefs.activeStation) ?? STATION_BY_CODE.get('NY')!;
   }, [prefs.activeStation]);
+
+  // Dashboard widget defaults to nearest station (falling back to active station until GPS resolves)
+  const widgetStation = useMemo(() => {
+    if (prefs.widgetMode === 'pinned') {
+      return STATION_BY_CODE.get(prefs.widgetPinnedStation) ?? activeStation;
+    }
+    return nearestMatch?.station ?? activeStation;
+  }, [prefs.widgetMode, prefs.widgetPinnedStation, nearestMatch, activeStation]);
+
+  // Keep Even App native widget storage synchronized for background Dashboard polling
+  useEffect(() => {
+    void syncEvenG2WidgetConfig({
+      mode: prefs.widgetMode,
+      nearestStationCode: nearestMatch?.station.code ?? activeStation.code,
+      pinnedStationCode: prefs.widgetPinnedStation,
+      coordinates: nearestCoords,
+      sessionToken: njtSession?.sessionToken ?? null,
+    });
+  }, [
+    prefs.widgetMode,
+    prefs.widgetPinnedStation,
+    nearestMatch?.station.code,
+    nearestCoords,
+    activeStation.code,
+    njtSession?.sessionToken,
+    bridgeState.isEvenWebView,
+  ]);
 
   // Persist user preferences to localStorage
   useEffect(() => {
@@ -251,6 +288,7 @@ export default function App() {
         }
 
         setNearestMatch(result.match);
+        setNearestCoords(result.coordinates);
 
         // Never override if the user manually picked a station while GPS was resolving
         if (isAuto && manualStationOverrideRef.current) {
@@ -471,6 +509,70 @@ export default function App() {
     clockTick,
   ]);
 
+  // Load dedicated unfiltered departures for the widget preview when its target station
+  // differs from the active HUD station (e.g., HUD is browsing another stop while widget tracks nearest)
+  const refreshWidgetDepartures = useCallback(async () => {
+    if (!backendStatus) return;
+    setWidgetLoading(true);
+    try {
+      const result = await loadStationDepartures({
+        stationCode: widgetStation.code,
+        lineFilter: null,
+        sessionToken: njtSession?.sessionToken ?? null,
+        backendAvailable: backendStatus.backendAvailable,
+      });
+      setWidgetFeed(result.data);
+    } catch {
+      // Preview falls back cleanly to active feed or empty state
+    } finally {
+      setWidgetLoading(false);
+    }
+  }, [backendStatus, widgetStation.code, njtSession?.sessionToken]);
+
+  useEffect(() => {
+    if (activeTab !== 'widget' || !backendStatus) return;
+    if (feed?.station.code === widgetStation.code && lineFilter === null) {
+      setWidgetFeed(feed);
+      return;
+    }
+    void refreshWidgetDepartures();
+  }, [activeTab, backendStatus, widgetStation.code, feed, lineFilter, refreshWidgetDepartures]);
+
+  const widgetPayload = useMemo(() => {
+    const matchingFeed =
+      widgetFeed?.station.code === widgetStation.code
+        ? widgetFeed
+        : feed?.station.code === widgetStation.code && lineFilter === null
+          ? feed
+          : null;
+    const activeProvider =
+      matchingFeed?.provider ?? njtSession?.provider ?? backendStatus?.provider ?? 'demo';
+    return buildEvenG2WidgetPayload({
+      station: widgetStation,
+      departures: matchingFeed?.departures ?? [],
+      source: matchingFeed?.source ?? (njtSession ? 'live' : backendStatus?.mode ?? 'demo'),
+      provider: activeProvider,
+      mode: prefs.widgetMode,
+      distanceMiles:
+        prefs.widgetMode === 'nearest' &&
+        nearestMatch?.station.code === widgetStation.code
+          ? nearestMatch.distanceMiles
+          : null,
+      now: clockTick,
+    });
+  }, [
+    widgetFeed,
+    feed,
+    lineFilter,
+    widgetStation,
+    njtSession,
+    backendStatus?.mode,
+    backendStatus?.provider,
+    prefs.widgetMode,
+    nearestMatch,
+    clockTick,
+  ]);
+
   // Push updated HUD frame to Even Hub bridge (and record in Payload Inspector)
   useEffect(() => {
     void evenHubBridge.dispatchFrame(hudFrame).catch(() => {
@@ -545,6 +647,7 @@ export default function App() {
             {(
               [
                 { id: 'hud', label: 'HUD & Departures' },
+                { id: 'widget', label: 'Dashboard Widget' },
                 { id: 'payload', label: 'Even Hub Payload' },
                 { id: 'guide', label: 'Account & Setup' },
               ] as const
@@ -598,6 +701,7 @@ export default function App() {
           {(
             [
               { id: 'hud', label: 'HUD & Departures' },
+              { id: 'widget', label: 'Dashboard Widget' },
               { id: 'payload', label: 'Even Hub Payload' },
               { id: 'guide', label: 'Account & Setup' },
             ] as const
@@ -672,6 +776,62 @@ export default function App() {
                 onOpenSetupGuide={() => setActiveTab('guide')}
               />
             </div>
+          )}
+
+          {activeTab === 'widget' && (
+            <EvenG2WidgetPreview
+              payload={widgetPayload}
+              widgetStation={widgetStation}
+              activeStation={activeStation}
+              widgetMode={prefs.widgetMode}
+              nearestMatch={nearestMatch}
+              nearestCoords={nearestCoords}
+              locatingNearest={locatingNearest}
+              loading={loading || widgetLoading}
+              lensBackdrop={prefs.lensBackdrop}
+              favoriteCodes={prefs.favorites}
+              proxyBaseUrl={getActiveProxyBaseUrl()}
+              hasWorkerAuth={Boolean(
+                njtSession?.sessionToken && !njtSession.sessionToken.startsWith('local_'),
+              )}
+              isEvenWebView={bridgeState.isEvenWebView}
+              onChangeWidgetMode={(mode) =>
+                setPrefs((prev) => ({
+                  ...prev,
+                  widgetMode: mode,
+                  ...(mode === 'pinned'
+                    ? { widgetPinnedStation: prev.widgetPinnedStation || activeStation.code }
+                    : {}),
+                }))
+              }
+              onPinStation={(code) =>
+                setPrefs((prev) => ({
+                  ...prev,
+                  widgetMode: 'pinned',
+                  widgetPinnedStation: code,
+                }))
+              }
+              onLocateNearest={() => void handleLocateNearest({ isAuto: false })}
+              onRefreshWidget={() => {
+                if (widgetStation.code === activeStation.code && lineFilter === null) {
+                  void fetchDepartures(
+                    activeStation.code,
+                    null,
+                    njtSession?.sessionToken ?? null,
+                    backendStatus?.backendAvailable ?? false,
+                  );
+                } else {
+                  void refreshWidgetDepartures();
+                }
+              }}
+              onToggleBackdrop={() =>
+                setPrefs((prev) => ({
+                  ...prev,
+                  lensBackdrop:
+                    prev.lensBackdrop === 'platform' ? 'optical_dark' : 'platform',
+                }))
+              }
+            />
           )}
 
           {activeTab === 'payload' && (
