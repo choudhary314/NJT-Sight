@@ -1,0 +1,78 @@
+name: Update Mermaid Docs & Deploy Pages
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-and-docs
+  cancel-in-progress: false
+
+jobs:
+  sync-docs:
+    name: Generate & Validate Mermaid Docs
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Generate Mermaid diagrams and sync docs
+        run: npm run docs:generate
+
+      - name: Verify idempotency and Mermaid validation
+        run: npm run docs:check
+
+      - name: Commit updated documentation to main
+        if: github.event_name != 'pull_request'
+        run: |
+          if git diff --quiet docs/index.html docs/architecture.json README.md; then
+            echo "Documentation is already up to date."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add docs/index.html docs/architecture.json README.md
+            git commit -m "docs(auto): sync Mermaid architecture diagrams and webpage metadata"
+            git push origin HEAD:main
+          fi
+
+      - name: Upload GitHub Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+  deploy-pages:
+    name: Deploy GitHub Pages
+    needs: sync-docs
+    if: github.event_name != 'pull_request' && github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
