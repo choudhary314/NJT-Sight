@@ -1514,7 +1514,7 @@
           <div class="autodoc-banner">
             <span class="autodoc-dot" aria-hidden="true"></span>
             <span><strong>Live Repository Diagrams</strong> · Auto-synced from source imports, routes &amp; manifests</span>
-            <span class="mono autodoc-meta">v1.0.7 · Even App 2.5.0+ · 158 stations · 5 API routes · 19 runtime modules</span>
+            <span class="mono autodoc-meta">v1.0.8 · Even App 2.5.0+ · 158 stations · 5 API routes · 19 runtime modules</span>
           </div>
 
           <div class="mermaid-stack" style="margin-bottom: 24px">
@@ -1767,7 +1767,7 @@ flowchart LR
   Gate --&gt;|"push, workflow_dispatch"| wf_0["Deploy Cloudflare Worker Proxy\n(deploy-worker.yml)"]
   wf_0 --&gt; OutWorker["Cloudflare Workers\nnjt-sight-proxy.workers.dev"]
   Gate --&gt;|"push, workflow_dispatch"| wf_1["Build &amp; Release Even Hub Package\n(release-evenhub.yml)"]
-  wf_1 --&gt; OutEhpk["njt-sight-v1.0.7.ehpk\nGitHub Release &amp; Even Hub Beta"]
+  wf_1 --&gt; OutEhpk["njt-sight-v1.0.8.ehpk\nGitHub Release &amp; Even Hub Beta"]
   Gate --&gt;|"push, pull_request, workflow_dispatch"| wf_2["Update Mermaid Docs &amp; Deploy Pages\n(update-docs.yml)"]
   wf_2 --&gt; OutPages["Auto-Synced Mermaid Docs\nGitHub Pages &amp; Confluence"]
                 </pre>

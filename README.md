@@ -117,7 +117,7 @@ Even G2 firmware renders `TextContainerProperty` boxes in a proportional font at
 ```
 
 <!-- AUTODOC:START id="readme-mermaid" -->
-> Auto-generated from the live codebase (`v1.0.7` · `158` stations · `19` TypeScript modules) via `npm run docs:generate`.
+> Auto-generated from the live codebase (`v1.0.8` · `158` stations · `19` TypeScript modules) via `npm run docs:generate`.
 
 ### System Architecture
 
@@ -335,7 +335,7 @@ flowchart LR
   Gate -->|"push, workflow_dispatch"| wf_0["Deploy Cloudflare Worker Proxy\n(deploy-worker.yml)"]
   wf_0 --> OutWorker["Cloudflare Workers\nnjt-sight-proxy.workers.dev"]
   Gate -->|"push, workflow_dispatch"| wf_1["Build & Release Even Hub Package\n(release-evenhub.yml)"]
-  wf_1 --> OutEhpk["njt-sight-v1.0.7.ehpk\nGitHub Release & Even Hub Beta"]
+  wf_1 --> OutEhpk["njt-sight-v1.0.8.ehpk\nGitHub Release & Even Hub Beta"]
   Gate -->|"push, pull_request, workflow_dispatch"| wf_2["Update Mermaid Docs & Deploy Pages\n(update-docs.yml)"]
   wf_2 --> OutPages["Auto-Synced Mermaid Docs\nGitHub Pages & Confluence"]
 ```
