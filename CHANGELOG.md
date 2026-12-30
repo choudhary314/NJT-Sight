@@ -2,6 +2,28 @@
 
 All notable changes to **NJT Sight** are documented in this file. Release sections are automatically generated on each version bump.
 
+## [1.0.8] - 2026-12-29
+
+> **Even Realities G2** · Min Even App `2.5.0` · Min SDK `0.0.16` · Includes G2 Dashboard Widget
+
+### Features
+
+- **release:** Generate structured release notes, CHANGELOG.md, and Even Hub changelog on version bumps ([`e6cea06`](https://github.com/choudhary314/NJT-Sight/commit/e6cea060e9a5cf29625cf8ca56f4b55140b157d9))
+- **ci:** Automatically upload and promote new .ehpk builds to Even Hub beta ([`6bb7bae`](https://github.com/choudhary314/NJT-Sight/commit/6bb7baeb137daf0e2e72ea33e77ab725e12a73dd))
+- **docs:** Add automated Confluence Cloud OAuth2 sync with pre-rendered Mermaid PNGs ([`445276b`](https://github.com/choudhary314/NJT-Sight/commit/445276b99367a11f0e9abc49451eb483c4f12254))
+- **docs:** Add automated Mermaid architecture generator and Pages deploy workflow ([`7f3daa7`](https://github.com/choudhary314/NJT-Sight/commit/7f3daa703189535aed06ec164eee8ebf01a41b52))
+- **widget:** Add Even G2 Dashboard widget with nearest station next train per line ([`da50593`](https://github.com/choudhary314/NJT-Sight/commit/da505930076dfc2e064e3ca5b997e14052ae6301))
+
+### Fixes
+
+- **docs:** Use Confluence REST v1 endpoints when Service Account grants classic scopes ([`9d22c53`](https://github.com/choudhary314/NJT-Sight/commit/9d22c53633626f0a9b555534d7d212f1b40e9067))
+
+### CI & Maintenance
+
+- **release:** Bump version to 1.0.8 ([`b060a63`](https://github.com/choudhary314/NJT-Sight/commit/b060a63afdcf0c2e62c9a469858754a293fb7367))
+
+**Full Changelog:** [`v1.0.7...v1.0.8`](https://github.com/choudhary314/NJT-Sight/compare/v1.0.7...v1.0.8)
+
 ## [1.0.7] - 2026-12-29
 
 > **Even Realities G2** · Min Even App `2.5.0` · Min SDK `0.0.16` · Includes G2 Dashboard Widget
