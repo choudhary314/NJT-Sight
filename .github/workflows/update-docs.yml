@@ -76,3 +76,56 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  sync-confluence:
+    name: Sync Architecture Docs to Confluence
+    needs: sync-docs
+    if: github.event_name != 'pull_request' && github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check Confluence credentials availability
+        id: check_confluence
+        env:
+          CONFLUENCE_CLIENT_ID: ${{ secrets.CONFLUENCE_CLIENT_ID || vars.CONFLUENCE_CLIENT_ID }}
+          CONFLUENCE_CLIENT_SECRET: ${{ secrets.CONFLUENCE_CLIENT_SECRET }}
+          CONFLUENCE_BASE_URL: ${{ vars.CONFLUENCE_BASE_URL || secrets.CONFLUENCE_BASE_URL }}
+          CONFLUENCE_CLOUD_ID: ${{ vars.CONFLUENCE_CLOUD_ID || secrets.CONFLUENCE_CLOUD_ID }}
+          CONFLUENCE_PAGE_ID: ${{ vars.CONFLUENCE_PAGE_ID || secrets.CONFLUENCE_PAGE_ID }}
+        run: |
+          if [ -n "$CONFLUENCE_CLIENT_ID" ] && [ -n "$CONFLUENCE_CLIENT_SECRET" ] && [ -n "$CONFLUENCE_PAGE_ID" ] && { [ -n "$CONFLUENCE_BASE_URL" ] || [ -n "$CONFLUENCE_CLOUD_ID" ]; }; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping Confluence sync: configure CONFLUENCE_CLIENT_ID, CONFLUENCE_CLIENT_SECRET, CONFLUENCE_BASE_URL (or CONFLUENCE_CLOUD_ID), and CONFLUENCE_PAGE_ID."
+          fi
+
+      - name: Checkout repository
+        if: steps.check_confluence.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Setup Node.js 22
+        if: steps.check_confluence.outputs.enabled == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        if: steps.check_confluence.outputs.enabled == 'true'
+        run: npm install
+
+      - name: Ensure fresh architecture.json
+        if: steps.check_confluence.outputs.enabled == 'true'
+        run: npm run docs:generate
+
+      - name: Render Mermaid PNGs & sync to Confluence
+        if: steps.check_confluence.outputs.enabled == 'true'
+        env:
+          CONFLUENCE_CLIENT_ID: ${{ secrets.CONFLUENCE_CLIENT_ID || vars.CONFLUENCE_CLIENT_ID }}
+          CONFLUENCE_CLIENT_SECRET: ${{ secrets.CONFLUENCE_CLIENT_SECRET }}
+          CONFLUENCE_BASE_URL: ${{ vars.CONFLUENCE_BASE_URL || secrets.CONFLUENCE_BASE_URL }}
+          CONFLUENCE_CLOUD_ID: ${{ vars.CONFLUENCE_CLOUD_ID || secrets.CONFLUENCE_CLOUD_ID }}
+          CONFLUENCE_PAGE_ID: ${{ vars.CONFLUENCE_PAGE_ID || secrets.CONFLUENCE_PAGE_ID }}
+        run: npm run docs:sync-confluence
