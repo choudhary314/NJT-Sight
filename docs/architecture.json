@@ -496,7 +496,7 @@
       "id": "ci-pipeline",
       "title": "CI/CD & Auto-Documentation Pipeline",
       "subtitle": "Derived from 3 GitHub Actions workflows in .github/workflows/",
-      "mermaid": "flowchart LR\n  Push[\"Git Push / PR / Tag\"] --> Gate{\"Changed Paths & Branch\"}\n  Gate -->|\"push, workflow_dispatch\"| wf_0[\"Deploy Cloudflare Worker Proxy\\n(deploy-worker.yml)\"]\n  wf_0 --> OutWorker[\"Cloudflare Workers\\nnjt-sight-proxy.workers.dev\"]\n  Gate -->|\"push, workflow_dispatch\"| wf_1[\"Build & Release Even Hub Package\\n(release-evenhub.yml)\"]\n  wf_1 --> OutEhpk[\"njt-sight-v1.0.7.ehpk\\nGitHub Release & Artifact\"]\n  Gate -->|\"push, pull_request, workflow_dispatch\"| wf_2[\"Update Mermaid Docs & Deploy Pages\\n(update-docs.yml)\"]\n  wf_2 --> OutPages[\"Auto-Synced Mermaid Docs\\nGitHub Pages (/docs)\"]"
+      "mermaid": "flowchart LR\n  Push[\"Git Push / PR / Tag\"] --> Gate{\"Changed Paths & Branch\"}\n  Gate -->|\"push, workflow_dispatch\"| wf_0[\"Deploy Cloudflare Worker Proxy\\n(deploy-worker.yml)\"]\n  wf_0 --> OutWorker[\"Cloudflare Workers\\nnjt-sight-proxy.workers.dev\"]\n  Gate -->|\"push, workflow_dispatch\"| wf_1[\"Build & Release Even Hub Package\\n(release-evenhub.yml)\"]\n  wf_1 --> OutEhpk[\"njt-sight-v1.0.7.ehpk\\nGitHub Release & Artifact\"]\n  Gate -->|\"push, pull_request, workflow_dispatch\"| wf_2[\"Update Mermaid Docs & Deploy Pages\\n(update-docs.yml)\"]\n  wf_2 --> OutPages[\"Auto-Synced Mermaid Docs\\nGitHub Pages & Confluence\"]"
     }
   ]
 }

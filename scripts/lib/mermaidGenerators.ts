@@ -282,7 +282,7 @@ function buildCiPipelineDiagram(snap: RepoArchitectureSnapshot): GeneratedDiagra
       );
     } else if (wf.file.includes('update-docs')) {
       lines.push(
-        `  ${nodeId} --> OutPages["Auto-Synced Mermaid Docs\\nGitHub Pages (/docs)"]`,
+        `  ${nodeId} --> OutPages["Auto-Synced Mermaid Docs\\nGitHub Pages & Confluence"]`,
       );
     }
   });

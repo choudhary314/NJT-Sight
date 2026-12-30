@@ -337,7 +337,7 @@ flowchart LR
   Gate -->|"push, workflow_dispatch"| wf_1["Build & Release Even Hub Package\n(release-evenhub.yml)"]
   wf_1 --> OutEhpk["njt-sight-v1.0.7.ehpk\nGitHub Release & Artifact"]
   Gate -->|"push, pull_request, workflow_dispatch"| wf_2["Update Mermaid Docs & Deploy Pages\n(update-docs.yml)"]
-  wf_2 --> OutPages["Auto-Synced Mermaid Docs\nGitHub Pages (/docs)"]
+  wf_2 --> OutPages["Auto-Synced Mermaid Docs\nGitHub Pages & Confluence"]
 ```
 
 ### Discovered API Endpoints
